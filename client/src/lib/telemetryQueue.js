@@ -1,0 +1,86 @@
+import { newId } from './ids.js';
+
+/**
+ * Buffered, retrying telemetry sender.
+ *
+ * - Events get a client id on enqueue, so a batch retried after a lost response
+ *   is de-duplicated by the server instead of double-counted.
+ * - Only one flush is in flight at a time; events captured during a flush stay
+ *   queued for the next one (no overlap, no loss under rapid switching).
+ * - The queue is persisted so a refresh or crash does not drop events.
+ * - A 409 means the session is closed: the queue stops accepting events.
+ */
+export class TelemetryQueue {
+  constructor({ send, store, storageKey, maxBatch = 50 }) {
+    this.send = send;
+    this.store = store;
+    this.storageKey = storageKey;
+    this.maxBatch = maxBatch;
+    this.pending = store?.get(storageKey, []) ?? [];
+    if (!Array.isArray(this.pending)) this.pending = [];
+    this.inFlight = null;
+    this.closed = false;
+    this.consecutiveFailures = 0;
+  }
+
+  enqueue(event) {
+    if (this.closed) return null;
+    const full = { id: event.id ?? newId('evt'), type: event.type, ts: event.ts ?? Date.now(), data: event.data ?? {} };
+    this.pending.push(full);
+    this.#persist();
+    return full;
+  }
+
+  get size() {
+    return this.pending.length;
+  }
+
+  /** Sends queued events. Safe to call as often as you like. */
+  flush() {
+    if (this.inFlight) return this.inFlight;
+    if (this.closed || this.pending.length === 0) return Promise.resolve({ sent: 0 });
+
+    const batch = this.pending.slice(0, this.maxBatch);
+    this.inFlight = (async () => {
+      try {
+        const res = await this.send(batch);
+        if (res.status === 409 || res.status === 401) {
+          this.close();
+          return { sent: 0, closed: true };
+        }
+        if (!res.ok && res.status !== 400) throw new Error(`HTTP ${res.status}`);
+        // 2xx, or 400 for a batch the server will never accept: drop it either way.
+        const sentIds = new Set(batch.map((e) => e.id));
+        this.pending = this.pending.filter((e) => !sentIds.has(e.id));
+        this.consecutiveFailures = 0;
+        this.#persist();
+        return { sent: batch.length };
+      } catch (error) {
+        this.consecutiveFailures += 1;
+        return { sent: 0, error };
+      } finally {
+        this.inFlight = null;
+      }
+    })();
+    return this.inFlight;
+  }
+
+  /** Flushes repeatedly until the queue is empty or a flush fails. */
+  async drain() {
+    while (this.pending.length && !this.closed) {
+      const r = await this.flush();
+      if (r.error || r.closed || r.sent === 0) return r;
+    }
+    return { sent: 0 };
+  }
+
+  close() {
+    this.closed = true;
+    this.pending = [];
+    this.#persist();
+  }
+
+  #persist() {
+    this.store?.set(this.storageKey, this.pending);
+  }
+}

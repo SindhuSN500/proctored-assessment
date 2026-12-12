@@ -1,0 +1,65 @@
+import { EVENT_TYPES, FLAG_THRESHOLDS } from '../../../shared/constants.js';
+import ErrorBoundary from './ErrorBoundary.jsx';
+
+const fmtOffset = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `+${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+
+function describe(e) {
+  switch (e.type) {
+    case EVENT_TYPES.BLUR:
+      return { icon: '↗', label: 'Left the tab', tone: 'warn' };
+    case EVENT_TYPES.FOCUS:
+      return { icon: '↙', label: 'Returned to the tab', tone: 'neutral' };
+    case EVENT_TYPES.PASTE: {
+      const len = e.data?.length ?? 0;
+      const big = len > FLAG_THRESHOLDS.LARGE_PASTE_CHARS;
+      const detail = e.data?.readable === false ? 'clipboard unreadable' : `${len} chars`;
+      return { icon: '📋', label: `Pasted into editor (${detail})`, tone: big ? 'bad' : 'warn' };
+    }
+    case EVENT_TYPES.SNAPSHOT:
+      return { icon: '📷', label: `Snapshot (${e.data?.source ?? 'unknown'})`, tone: 'neutral', image: e.data?.image };
+    case EVENT_TYPES.RESUMED:
+      return { icon: '⟳', label: 'Page reloaded / session resumed', tone: 'warn' };
+    default:
+      return { icon: '?', label: e.type, tone: 'neutral' };
+  }
+}
+
+function Row({ event, startedAt }) {
+  const when = event.clientTs ?? event.serverTs;
+  if (event.corrupt) {
+    return (
+      <li className="tl-item tone-corrupt" data-testid="timeline-corrupt">
+        <span className="tl-time">{when ? fmtOffset(when - startedAt) : '--:--'}</span>
+        <span className="tl-icon">⚠</span>
+        <span>Unreadable telemetry event <span className="muted small">({event.corruptReason ?? 'invalid'}; type “{event.type}”)</span></span>
+      </li>
+    );
+  }
+  const d = describe(event);
+  return (
+    <li className={`tl-item tone-${d.tone}`} data-testid={`timeline-${event.type}`}>
+      <span className="tl-time" title={new Date(when).toLocaleString()}>{fmtOffset(when - startedAt)}</span>
+      <span className="tl-icon">{d.icon}</span>
+      <span>{d.label}</span>
+      {d.image && <img className="tl-thumb" src={d.image} alt="Snapshot" loading="lazy" />}
+    </li>
+  );
+}
+
+export default function Timeline({ events, startedAt }) {
+  if (!Array.isArray(events) || events.length === 0) {
+    return <p className="muted" data-testid="timeline-empty">No telemetry was recorded for this session.</p>;
+  }
+  return (
+    <ol className="timeline" data-testid="timeline">
+      {events.map((e, i) => (
+        <ErrorBoundary key={e?.id ?? i} fallback={<li className="tl-item tone-corrupt">⚠ Could not display this event</li>}>
+          <Row event={e} startedAt={startedAt} />
+        </ErrorBoundary>
+      ))}
+    </ol>
+  );
+}
