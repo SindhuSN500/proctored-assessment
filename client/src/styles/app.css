@@ -175,3 +175,10 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .modal h2 { margin-bottom: 0.5rem; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.1rem; }
 @media (max-width: 860px) { .hr-panes { height: auto; } .hr-panes .editor { min-height: 360px; } }
+.modal.warn { border-top: 4px solid var(--warn); }
+.topbar .brand { color: #e4e7ec; font-weight: 600; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.7rem; }
+.shot { margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fafbfc; }
+.shot img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.shot figcaption { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.4rem 0.5rem; }
+.chip.sev-ok { background: #e7f6ef; color: var(--ok); }

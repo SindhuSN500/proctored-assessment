@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import Onboarding from './pages/Onboarding.jsx';
 import Assessment from './pages/Assessment.jsx';
 import Done from './pages/Done.jsx';
@@ -8,15 +8,26 @@ import ReviewerList from './pages/ReviewerList.jsx';
 import ReviewerSession from './pages/ReviewerSession.jsx';
 import './styles/app.css';
 
-function App() {
+/** During a test the bar shows no links: one click would take the candidate off the assessment. */
+function TopBar() {
+  const { pathname } = useLocation();
+  const inTest = pathname.startsWith('/assessment');
   return (
-    <BrowserRouter>
-      <header className="topbar">
-        <Link to="/" className="brand">◆ Proctored Assessment</Link>
+    <header className="topbar">
+      {inTest ? <span className="brand">◆ Proctored Assessment</span> : <Link to="/" className="brand">◆ Proctored Assessment</Link>}
+      {!inTest && (
         <nav>
           <Link to="/reviewer">Reviewer</Link>
         </nav>
-      </header>
+      )}
+    </header>
+  );
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <TopBar />
       <main>
         <Routes>
           <Route path="/" element={<Onboarding />} />

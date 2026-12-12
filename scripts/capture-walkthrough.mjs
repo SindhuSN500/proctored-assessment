@@ -32,7 +32,8 @@ async function candidate(page, base, name, email, act) {
   await page.getByTestId('timer').waitFor();
   await act?.(page);
 }
-const blurFocus = (page) => page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+const blurFocusOnly = (page) => page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+const blurFocus = async (page) => { await blurFocusOnly(page); await page.getByTestId('away-ok').click(); };
 const paste = (page, n) => page.getByTestId('code-editor').evaluate((el, len) => {
   const dt = new DataTransfer(); dt.setData('text/plain', 'x'.repeat(len));
   el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
@@ -49,11 +50,15 @@ await shot(page, '01-onboarding-validation');
 // 2. Workspace with live telemetry
 await candidate(page, B, 'Priya Sharma', 'priya@example.com', async (p) => {
   await p.waitForTimeout(1800);
-  await blurFocus(p);
+  for (let i = 0; i < 3; i++) await blurFocus(p);
+  await blurFocusOnly(p);
+  await shot(p, '02b-return-warning');
+  await p.getByTestId('away-ok').click();
   await p.getByTestId('language-select').selectOption('python');
   await paste(p, 240);
   await p.getByTestId('code-editor').fill('import sys\n\n\ndef main():\n    data = sys.stdin.read().split()\n    n = int(data[0])\n    nums = list(map(int, data[1:1 + n]))\n    target = int(data[1 + n])\n\n    seen = {}\n    for i, x in enumerate(nums):\n        if target - x in seen:\n            print(seen[target - x], i)\n            return\n        seen[x] = i\n\n\nif __name__ == "__main__":\n    main()\n');
 });
+await page.waitForTimeout(31_000); // a second 30-second snapshot for the gallery
 await shot(page, '02-workspace');
 await page.getByTestId('submit').click();
 await page.getByTestId('confirm-submit-yes').click();

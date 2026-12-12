@@ -135,3 +135,23 @@
 | TC-63 | UC-06 | E | Session with no events / no code | "No telemetry recorded" and "No code was submitted" placeholders | Manual (scripted browser check) | ✅ |
 | TC-64 | UC-06 | E | Unknown session id | "Session not found" message, API 404 | INT | ✅ |
 | TC-65 | UC-06 | E | Wrong reviewer key stored in browser | Key cleared, prompt shown again with "not accepted" message | Manual (scripted browser check) | ✅ |
+
+## Integrity telemetry fixes (BUG-14, BUG-15)
+
+| ID | Type | Scenario | Steps | Expected | Coverage | Status |
+|---|---|---|---|---|---|---|
+| TC-128 | F | Return warning | Leave the tab, come back | "You left the assessment" dialog with the running count; "flagged" from the 4th time | E2E | ✅ |
+| TC-129 | F | Exact verification scenario | 4 switches, 150-char paste, wait 65 s, submit, open reviewer | Reviewer: 4 switches, 1 paste over 100 chars, `excessive_tab_switches` and `large_paste` flags, flagged count ≥ 2, ≥ 3 gallery snapshots labelled Mock capture | E2E | ✅ |
+| TC-130 | E | Reload mid-test | Reload the assessment page | One `integrity_blur`/`integrity_focus` pair with reason `navigation`; counts as 1 switch; warning shown | E2E | ✅ |
+| TC-131 | E | Leaving by address | Go to `/reviewer`, come back to `/assessment` | Pair recorded; no Reviewer link shown during the test | E2E | ✅ |
+| TC-132 | E | Navigation reason | Send blur/focus with `reason: navigation` | Accepted and kept; unknown reasons still become `window` | UNIT:events | ✅ |
+| TC-133 | E | Leaving counts toward the flag | 4 navigation pairs | 4 switches, `excessive_tab_switches` | INT | ✅ |
+| TC-134 | E | Unsent events at submit | Submit with `events` | Stored before finalizing; reviewer stats and flags include them | INT | ✅ |
+| TC-135 | E | Replay with events | Same `submissionId` twice with the same events | Same response body; no duplicate events | INT | ✅ |
+| TC-136 | E | Event already uploaded and re-sent at submit | Upload a blur, submit with it again | Counted once | INT | ✅ |
+| TC-137 | E | Malformed `events` on submit | `events: "nope"` | `400`; session stays open and can still be submitted | INT | ✅ |
+| TC-138 | E | Snapshot from another session | Snapshot stamped with a different session id | Rejected; nothing stored against this session | UNIT:events, INT | ✅ |
+| TC-139 | E | Unload payload size | Thousands of queued events at unload | Unload request stays under the keepalive limit; snapshots wait for the next load; nothing removed from the queue | UNIT:client-telemetry | ✅ |
+| TC-140 | E | Submit payload | Submit with unsent events | Events included in the payload and kept for retries | UNIT:submitter | ✅ |
+| TC-141 | E | Real tab switch in a desktop browser | Switch to another tab with Ctrl+Tab and back | Warning shown; switch counted | Manual (synthetic events in E2E; real switching can't be driven headless) | ⬜ manual |
+

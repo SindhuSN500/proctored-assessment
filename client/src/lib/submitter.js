@@ -66,15 +66,16 @@ export function createSubmitter({ submitFn, store, storageKey, onChange = () => 
 
   return {
     /**
-     * Starts (or joins) a submission with { code, language, reason }. Re-uses a
+     * Starts (or joins) a submission with { code, language, reason, events }
+     * (events = telemetry not yet sent, stored by the server with the submission). Re-uses a
      * cached payload if one exists, so a retry after a refresh sends exactly
      * the code and language that were captured at submit time.
      */
-    submit({ code, language, reason }) {
+    submit({ code, language, reason, events = [] }) {
       if (current) return current;
       if (state === SUBMIT_STATE.DONE) return Promise.resolve({ ok: true, result: null });
       const cached = store.get(storageKey);
-      const payload = cached ?? { code, language, reason, submissionId: newId('sub') };
+      const payload = cached ?? { code, language, reason, events, submissionId: newId('sub') };
       store.set(storageKey, payload);
       current = attemptOnce(payload);
       return current;

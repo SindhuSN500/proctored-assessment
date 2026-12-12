@@ -4,6 +4,7 @@ import CodeView from '../components/CodeView.jsx';
 import ErrorBoundary from '../components/ErrorBoundary.jsx';
 import { FlagChip, scoreClass, StatusTag } from '../components/StatusTag.jsx';
 import Timeline from '../components/Timeline.jsx';
+import SnapshotGallery from '../components/SnapshotGallery.jsx';
 import { ReviewerKeyForm, useReviewerKey } from '../components/ReviewerGate.jsx';
 import { api } from '../lib/api.js';
 import { languageLabel } from '../../../shared/languages.js';
@@ -69,17 +70,18 @@ export default function ReviewerSession() {
                   : 'Not reported'}
             </dd>
           </div>
+          <div><dt>Flagged events</dt><dd data-testid="stat-flagged">{s.flaggedEventCount ?? 0}</dd></div>
           <div><dt>Tab switches</dt><dd data-testid="stat-tab-switches">{stats.tabSwitches ?? 0}</dd></div>
           <div><dt>Time away</dt><dd>{secs(stats.awayMs)}</dd></div>
-          <div><dt>Pastes</dt><dd>{stats.pastes ?? 0} ({stats.largePastes ?? 0} large)</dd></div>
-          <div><dt>Snapshots</dt><dd>{stats.snapshots ?? 0} / ~{stats.expectedSnapshots ?? 0} expected</dd></div>
+          <div><dt>Pastes</dt><dd data-testid="stat-pastes">{stats.pastes ?? 0} ({stats.largePastes ?? 0} over 100 chars)</dd></div>
+          <div><dt>Snapshots</dt><dd data-testid="stat-snapshots">{stats.snapshots ?? 0} / ~{stats.expectedSnapshots ?? 0} expected</dd></div>
         </dl>
       </section>
 
       <section className="card" data-testid="flags">
         <h2>Summary flags</h2>
         {Array.isArray(s.flags) && s.flags.length ? (
-          <ul className="flags">
+          <ul className="flags" data-testid="flag-list">
             {s.flags.map((f) => (
               <li key={f.code}><FlagChip code={f.code} severity={f.severity} /> {f.message}</li>
             ))}
@@ -124,10 +126,16 @@ export default function ReviewerSession() {
             )}
           </section>
         </div>
-        <section className="card">
-          <h2>Integrity timeline</h2>
-          <Timeline events={s.events} startedAt={s.startedAt} />
-        </section>
+        <div>
+          <section className="card">
+            <h2>Integrity timeline</h2>
+            <Timeline events={s.events} startedAt={s.startedAt} />
+          </section>
+          <section className="card">
+            <h2>Snapshot gallery</h2>
+            <SnapshotGallery events={s.events} startedAt={s.startedAt} />
+          </section>
+        </div>
       </div>
     </div>
   );

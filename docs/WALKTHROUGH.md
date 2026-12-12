@@ -22,6 +22,10 @@ The status bar shows what is being recorded: tab switches, pastes (length only),
 
 ![Workspace](screenshots/02-workspace.png)
 
+Leaving the test (another tab, another window, a reload or another address) is recorded. When the candidate comes back, a warning tells them so and shows how many times they have left:
+
+![Return warning](screenshots/02b-return-warning.png)
+
 ### 3. Submission (UC-05)
 *Submit solution* locks the editor, flushes queued telemetry, then sends the code with a one-time `submissionId`. A double click sends one request.
 
@@ -43,6 +47,8 @@ At `/reviewer` (after entering the reviewer key): every attempt with its status 
 `/reviewer/sessions/:id` shows the problem's test cases (the two samples plus five hidden edge cases, to check the code against), the language the answer was written in (and how many times the candidate switched), the submission timing (manual/auto, on time / within grace / late), summary flags, highlighted code and a chronological integrity timeline with snapshot thumbnails. Times are shown as offsets from the start; hover for the absolute time.
 
 ![Session audit](screenshots/06-session-audit.png)
+
+The audit page shows the flagged-event count beside the totals, and a snapshot gallery under the timeline. Each frame shows its capture time and the session id; frames taken without a camera are labelled **Mock capture**.
 
 ### 7. Corrupt telemetry does not break the page (UC-06 edge)
 Here two broken rows were written straight into the database: one with unreadable JSON, one with an unknown event type. The page still loads. Each broken row shows as a hatched "Unreadable telemetry event" with the reason, and a low-severity `corrupt_telemetry` flag tells the reviewer the record is incomplete.

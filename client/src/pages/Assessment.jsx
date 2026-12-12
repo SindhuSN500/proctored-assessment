@@ -5,6 +5,7 @@ import { formatClock } from '../../../shared/timing.js';
 import { languageLabel, LANGUAGES } from '../../../shared/languages.js';
 import CodeEditor from '../components/CodeEditor.jsx';
 import ConfirmSubmit from '../components/ConfirmSubmit.jsx';
+import AwayWarning from '../components/AwayWarning.jsx';
 import SampleConsole from '../components/SampleConsole.jsx';
 import { useCountdown } from '../hooks/useCountdown.js';
 import { api } from '../lib/api.js';
@@ -61,6 +62,7 @@ export default function Assessment() {
   const [submit, setSubmit] = useState({ state: SUBMIT_STATE.IDLE });
   const [online, setOnline] = useState(() => navigator.onLine);
   const [counts, setCounts] = useState({ blur: 0, paste: 0, snapshot: 0 });
+  const [awayNotice, setAwayNotice] = useState(null); // { times } shown when the candidate comes back
   const [lastFrame, setLastFrame] = useState(null);
   const [camOn, setCamOn] = useState(false);
   // Live tracking status shown to the candidate: face = 'starting' | FACE_STATUS value; phone = visible?
@@ -123,15 +125,25 @@ export default function Assessment() {
 
     const queue = new TelemetryQueue({ send: (batch) => api.sendEvents(token, batch), store: safeStorage, storageKey: keys.queue(id) });
     queueRef.current = queue;
+    // Counters survive a reload, so the status bar and the return warning stay accurate.
+    const savedCounts = safeStorage.get(keys.counts(id), null);
+    const tally = { blur: 0, paste: 0, snapshot: 0, ...(savedCounts && typeof savedCounts === 'object' ? savedCounts : {}) };
+    setCounts({ ...tally });
+    const bump = (key) => {
+      tally[key] += 1;
+      safeStorage.set(keys.counts(id), tally);
+      setCounts({ ...tally });
+    };
     const record = (evt) => {
       const e = queue.enqueue(evt);
       if (!e) return;
-      if (e.type === EVENT_TYPES.BLUR) setCounts((c) => ({ ...c, blur: c.blur + 1 }));
-      if (e.type === EVENT_TYPES.PASTE) setCounts((c) => ({ ...c, paste: c.paste + 1 }));
+      if (e.type === EVENT_TYPES.BLUR) bump('blur');
+      if (e.type === EVENT_TYPES.FOCUS && !lockedRef.current) setAwayNotice({ times: tally.blur });
+      if (e.type === EVENT_TYPES.PASTE) bump('paste');
       if (e.type === EVENT_TYPES.FACE) setCamStatus((c) => ({ ...c, face: e.data.status }));
       if (e.type === EVENT_TYPES.PHONE) setCamStatus((c) => ({ ...c, phone: e.data.status === PHONE_STATUS.VISIBLE }));
       if (e.type === EVENT_TYPES.SNAPSHOT) {
-        setCounts((c) => ({ ...c, snapshot: c.snapshot + 1 }));
+        bump('snapshot');
         setLastFrame(e.data.image);
       }
     };
@@ -140,8 +152,30 @@ export default function Assessment() {
     if (safeStorage.get(keys.loadedBefore(id))) record({ type: EVENT_TYPES.RESUMED, ts: Date.now() });
     safeStorage.set(keys.loadedBefore(id), true);
 
-    const tracker = createFocusTracker({ emit: record, initiallyFocused: document.visibilityState === 'visible' });
+    // If the candidate left the assessment page itself last time (reload, link,
+    // closed tab), that departure was recorded as a blur; record the return now
+    // so it pairs up, exactly like returning from another tab.
+    const cameBackFromNavigation = safeStorage.get(keys.away(id)) === true;
+    const tracker = createFocusTracker({
+      emit: record,
+      initiallyFocused: cameBackFromNavigation ? false : document.visibilityState === 'visible',
+    });
     const detachFocus = attachFocusListeners(tracker);
+    if (cameBackFromNavigation) {
+      safeStorage.remove(keys.away(id));
+      if (document.visibilityState === 'visible') tracker.regained('navigation');
+    }
+    // Leaving the page (reload, closing the tab, or an in-app link) does not fire
+    // blur reliably, so record it here before the page goes away.
+    let leftPage = false;
+    const onLeavePage = () => {
+      if (leftPage || lockedRef.current || submittingRef.current) return;
+      leftPage = true;
+      tracker.lost('navigation');
+      safeStorage.set(keys.away(id), true);
+      api.sendEventsOnUnload(token, queue.pendingForUnload());
+    };
+    window.addEventListener('pagehide', onLeavePage);
     const flushNow = () => queue.flush();
     window.addEventListener('blur', flushNow);
     const flushTimer = setInterval(flushNow, 4000);
@@ -216,7 +250,7 @@ export default function Assessment() {
       analyse();
       return undefined;
     });
-    const snap = () => record(captureFrame({ video: videoRef.current, label: session.name, frameNo: ++frameNo }));
+    const snap = () => record(captureFrame({ video: videoRef.current, label: session.name, frameNo: ++frameNo, sessionId: id }));
     const firstSnap = setTimeout(snap, 1500);
     const snapTimer = setInterval(snap, SNAPSHOT_INTERVAL_MS);
     // Browsers throttle timers in background tabs, so periodic snapshots and
@@ -244,6 +278,8 @@ export default function Assessment() {
       clearTimeout(firstSnap);
       clearInterval(snapTimer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onLeavePage);
+      onLeavePage(); // unmounting while the test is still open = leaving via an in-app link
       clearTimeout(trackTimer);
       submitter.dispose();
       stream?.getTracks().forEach((t) => t.stop());
@@ -290,9 +326,12 @@ export default function Assessment() {
     submittingRef.current = true;
     setConfirming(false);
     setLocked(true);
-    // Get queued telemetry to the server before the session closes, but never block on it.
+    setAwayNotice(null);
+    // Get queued telemetry to the server before the session closes, but never
+    // block on it: whatever is still queued is sent inside the submission itself.
     await Promise.race([queueRef.current?.drain(), sleep(3000)]);
-    submitterRef.current.submit({ code: codeRef.current, language: languageRef.current, reason });
+    const unsent = (queueRef.current?.pending ?? []).slice(0, 200);
+    submitterRef.current.submit({ code: codeRef.current, language: languageRef.current, reason, events: unsent });
   }, []);
 
   const remaining = useCountdown({
@@ -392,6 +431,9 @@ export default function Assessment() {
           </div>
         </div>
       </div>
+      {awayNotice && !locked && !confirming && (
+        <AwayWarning times={awayNotice.times} onClose={() => setAwayNotice(null)} />
+      )}
       {confirming && !locked && (
         <ConfirmSubmit
           languageLabel={languageLabel(language)}

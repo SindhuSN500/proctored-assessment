@@ -7,9 +7,10 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
 /**
  * Validates one client telemetry event. Returns { ok, event } or { ok:false, error }.
  * Only whitelisted fields are kept, so a tampered payload cannot smuggle extra data
- * into storage.
+ * into storage. `context.sessionId` (the authenticated session) lets snapshots
+ * prove they were captured for this session.
  */
-export function validateEvent(raw) {
+export function validateEvent(raw, context = {}) {
   if (!isPlainObject(raw)) return fail('event must be an object');
   const { id, type, ts, data = {} } = raw;
 
@@ -18,17 +19,21 @@ export function validateEvent(raw) {
   if (!Number.isFinite(ts) || ts <= 0) return fail('ts must be a positive epoch-ms number');
   if (!isPlainObject(data)) return fail('data must be an object');
 
-  const clean = sanitizeData(type, data);
+  const clean = sanitizeData(type, data, context);
   if (clean.error) return fail(clean.error);
 
   return { ok: true, event: { id, type, ts: Math.round(ts), data: clean.data } };
 }
 
-function sanitizeData(type, data) {
+// How the candidate left or came back: switching tab, switching window, or
+// leaving the assessment page itself (reload, in-app link, closing the tab).
+const FOCUS_REASONS = ['visibility', 'window', 'navigation'];
+
+function sanitizeData(type, data, context) {
   switch (type) {
     case EVENT_TYPES.BLUR:
     case EVENT_TYPES.FOCUS: {
-      const reason = ['visibility', 'window'].includes(data.reason) ? data.reason : 'window';
+      const reason = FOCUS_REASONS.includes(data.reason) ? data.reason : 'window';
       return { data: { reason } };
     }
     case EVENT_TYPES.PASTE: {
@@ -43,7 +48,13 @@ function sanitizeData(type, data) {
         return { error: 'snapshot image must be a base64 image data URL' };
       }
       if (image.length > LIMITS.SNAPSHOT_MAX_CHARS) return { error: 'snapshot image too large' };
-      return { data: { image, source: source === 'webcam' ? 'webcam' : 'synthetic' } };
+      // The frame is stamped with the first 8 characters of the session id; a
+      // snapshot stamped for a different session is rejected.
+      const session = typeof data.session === 'string' ? data.session.slice(0, 8) : undefined;
+      if (session && context.sessionId && !context.sessionId.startsWith(session)) {
+        return { error: 'snapshot belongs to another session' };
+      }
+      return { data: { image, source: source === 'webcam' ? 'webcam' : 'synthetic', ...(session ? { session } : {}) } };
     }
     case EVENT_TYPES.RESUMED:
       return { data: {} };

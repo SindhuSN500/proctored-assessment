@@ -102,6 +102,21 @@ Issues found while building and testing, with root cause and mitigation. Each on
 - **Fix:** the dialog only closes with "Keep working" or Escape, never on a backdrop click. Focus starts on "Keep working", so a stray Enter doesn't submit either.
 - **Guarded by:** E2E double-click test (expects exactly one dialog), and a test that clicks outside the dialog and expects it to stay open.
 
+### BUG-14: Leaving the assessment page was never counted as leaving
+
+- **Found by:** a real attempt that showed 0 tab switches and 0 flags on the reviewer page. Its stored events were 7 snapshots, 5 face-status changes and 2 `session_resumed` events, with no blur, focus or paste events at all.
+- **Root cause:** leaving the page itself (the header's Reviewer link, a reload, closing the tab, typing another address) unloads the app, so the window `blur` / `visibilitychange` listeners never fire. The only trace was `session_resumed` on the way back, which the flag rules don't count.
+- **Fix:** when the page is hidden for good (`pagehide`) or the assessment unmounts while the test is open, a `navigation` blur is recorded and sent with a `keepalive` request; a marker in local storage makes the next load record the matching focus, so the pair is clean. The header shows no links during the test. A "You left the assessment" warning appears on every return.
+- **Guarded by:** TC-128, TC-130, TC-131, TC-132, TC-133.
+- **Also found:** the attempt had no pastes because the submitted code was the unchanged starter code, so 0 pastes was correct. Snapshots were stored and visible, but only inside the timeline; they now also have a gallery.
+
+### BUG-15: Telemetry still queued at submit could be lost
+
+- **Found by:** reviewing the submit path while investigating BUG-14.
+- **Root cause:** submit waited at most 3 seconds for the queue to drain, then finalized. On a slow network, anything still queued was then rejected with `409 session_closed` and dropped.
+- **Fix:** the submission carries whatever is still queued (`events`, up to 200), and the server validates and stores it, de-duplicated by event id, *before* finalizing. A retry or replay with the same `submissionId` stores nothing twice and returns the same body. Snapshots are also stamped with the session id, and the server rejects a snapshot stamped for a different session.
+- **Guarded by:** TC-134 to TC-140.
+
 ---
 
 To check that the tests protect these fixes, two were deliberately broken during development: changing the tab-switch rule from `>` to `>=`, and making submit replay any `submissionId`. Four tests failed, then passed again once the code was restored. The same check was done for the multi-language change: removing `language` from the cached submission payload made the submitter test fail.

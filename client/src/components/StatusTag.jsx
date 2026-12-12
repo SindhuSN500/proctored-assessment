@@ -19,7 +19,7 @@ const FLAG_LABELS = {
 };
 
 export function FlagChip({ code, severity = 'medium' }) {
-  return <span className={`chip sev-${severity}`}>{FLAG_LABELS[code] ?? code}</span>;
+  return <span className={`chip sev-${severity}`} data-flag={code}>{FLAG_LABELS[code] ?? code}</span>;
 }
 
 export const scoreClass = (score) => (score >= 80 ? 'good' : score >= 50 ? 'mid' : 'bad');

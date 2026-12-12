@@ -112,7 +112,7 @@ export function createSessionService({ repo, clock, config }) {
       const valid = [];
       const rejected = [];
       events.forEach((raw, index) => {
-        const result = validateEvent(raw);
+        const result = validateEvent(raw, { sessionId: session.id });
         if (result.ok) valid.push(result.event);
         else rejected.push({ index, error: result.error });
       });
@@ -137,16 +137,30 @@ export function createSessionService({ repo, clock, config }) {
           language: `Expected one of: ${LANGUAGES.map((l) => l.id).join(', ')}`,
         });
       }
+      // Telemetry that had not been sent yet travels with the submission, so a
+      // slow network at the moment of submitting cannot lose events (they are
+      // de-duplicated by id like any other batch).
+      const pendingEvents = input?.events ?? [];
+      if (!Array.isArray(pendingEvents)) throw badRequest('events must be an array');
+      if (pendingEvents.length > LIMITS.EVENTS_PER_BATCH) throw tooLarge(`At most ${LIMITS.EVENTS_PER_BATCH} events per submission`);
       if (typeof submissionId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(submissionId)) {
         throw badRequest('submissionId (8-64 url-safe chars) is required for idempotency');
       }
 
+      const storePending = () => {
+        const valid = pendingEvents.map((raw) => validateEvent(raw, { sessionId: session.id })).filter((r) => r.ok).map((r) => r.event);
+        return valid.length ? repo.insertEvents(session.id, valid, clock.now()) : 0;
+      };
       const replay = (s) => ({ replayed: true, result: submissionView(s) });
       if (session.submittedAt != null) {
-        if (session.submissionId === submissionId) return replay(session);
+        if (session.submissionId === submissionId) {
+          storePending(); // a retry may carry events the first attempt's response never confirmed
+          return replay(session);
+        }
         throw conflict('already_submitted', 'This assessment has already been submitted', submissionView(session));
       }
 
+      storePending();
       const now = clock.now();
       const timing = classifySubmission({ expiresAt: session.expiresAt, graceMs, submittedAt: now });
       const won = repo.finalizeSubmission({ id: session.id, submittedAt: now, submissionId, reason, timing, code, language });

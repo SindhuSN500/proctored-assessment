@@ -32,6 +32,24 @@ export const api = {
   listSessions: (reviewerKey) => request('/api/reviewer/sessions', { reviewerKey }),
   getSession: (reviewerKey, id) => request(`/api/reviewer/sessions/${encodeURIComponent(id)}`, { reviewerKey }),
 
+  /**
+   * Fire-and-forget send while the page is unloading: `keepalive` lets the
+   * request finish after the tab closes or navigates. Never throws.
+   */
+  sendEventsOnUnload: (token, events) => {
+    if (!events.length) return;
+    try {
+      fetch('/api/sessions/events', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ events }),
+      }).catch(() => {});
+    } catch {
+      /* the persisted queue will send it on the next visit */
+    }
+  },
+
   /** Transport for TelemetryQueue: resolves to { ok, status } and rejects only on network failure. */
   sendEvents: async (token, events) => {
     const res = await fetch('/api/sessions/events', {

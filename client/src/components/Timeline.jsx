@@ -10,9 +10,11 @@ const fmtOffset = (ms) => {
 function describe(e) {
   switch (e.type) {
     case EVENT_TYPES.BLUR:
-      return { icon: '↗', label: 'Left the tab', tone: 'warn' };
+      return e.data?.reason === 'navigation'
+        ? { icon: '↗', label: 'Left the assessment page (reload, link or closed tab)', tone: 'warn' }
+        : { icon: '↗', label: e.data?.reason === 'visibility' ? 'Switched to another tab' : 'Left the window', tone: 'warn' };
     case EVENT_TYPES.FOCUS:
-      return { icon: '↙', label: 'Returned to the tab', tone: 'neutral' };
+      return { icon: '↙', label: e.data?.reason === 'navigation' ? 'Came back to the assessment page' : 'Returned to the test', tone: 'neutral' };
     case EVENT_TYPES.PASTE: {
       const len = e.data?.length ?? 0;
       const big = len > FLAG_THRESHOLDS.LARGE_PASTE_CHARS;
@@ -20,7 +22,12 @@ function describe(e) {
       return { icon: '📋', label: `Pasted into editor (${detail})`, tone: big ? 'bad' : 'warn' };
     }
     case EVENT_TYPES.SNAPSHOT:
-      return { icon: '📷', label: `Snapshot (${e.data?.source ?? 'unknown'})`, tone: 'neutral', image: e.data?.image };
+      return {
+        icon: '📷',
+        label: e.data?.source === 'webcam' ? 'Webcam snapshot' : 'Mock capture (no camera: synthetic frame)',
+        tone: 'neutral',
+        image: e.data?.image,
+      };
     case EVENT_TYPES.FACE: {
       const s = e.data?.status;
       if (s === FACE_STATUS.PRESENT) return { icon: '🙂', label: 'Face in view', tone: 'neutral' };

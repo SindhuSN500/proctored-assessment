@@ -154,3 +154,22 @@ describe('TelemetryQueue', () => {
     expect(q.size).toBe(0);
   });
 });
+
+describe('TelemetryQueue.pendingForUnload (BUG-14)', () => {
+  const never = () => new Promise(() => {});
+
+  it('sends switches and pastes but leaves snapshots for the next load', () => {
+    const q = new TelemetryQueue({ send: never, store: memoryStore(), storageKey: 'q' });
+    q.enqueue({ type: EVENT_TYPES.BLUR, ts: 1, data: { reason: 'navigation' } });
+    q.enqueue({ type: EVENT_TYPES.SNAPSHOT, ts: 2, data: { image: 'data:image/jpeg;base64,' + 'A'.repeat(20_000) } });
+    q.enqueue({ type: EVENT_TYPES.PASTE, ts: 3, data: { length: 150 } });
+    expect(q.pendingForUnload().map((e) => e.type)).toEqual([EVENT_TYPES.BLUR, EVENT_TYPES.PASTE]);
+    expect(q.pending).toHaveLength(3); // nothing is dropped from the persisted queue
+  });
+
+  it('stays under the keepalive size limit', () => {
+    const q = new TelemetryQueue({ send: never, store: memoryStore(), storageKey: 'q' });
+    for (let i = 0; i < 2000; i++) q.enqueue({ type: EVENT_TYPES.PASTE, ts: i + 1, data: { length: 5 } });
+    expect(JSON.stringify(q.pendingForUnload(4_000)).length).toBeLessThanOrEqual(4_000);
+  });
+});

@@ -13,10 +13,12 @@ export async function startAssessment(page, { name, email }) {
 }
 
 /** What the browser fires when the candidate switches tabs or windows. */
-export async function switchAway(page, { awayMs = 50 } = {}) {
+export async function switchAway(page, { awayMs = 50, dismiss = true } = {}) {
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await page.waitForTimeout(awayMs);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  // Coming back shows the "You left the assessment" warning; acknowledge it like a candidate would.
+  if (dismiss) await page.getByTestId('away-ok').click();
 }
 
 /** A real ClipboardEvent with a DataTransfer payload, as produced by Ctrl+V. */

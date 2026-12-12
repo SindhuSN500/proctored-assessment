@@ -68,6 +68,8 @@ test('UC-02: rapid switching produces clean pairs and trips the >3 flag', async 
     });
   }
   await expect(page.getByTestId('counters')).toContainText('Tab switches: 6');
+  await expect(page.getByTestId('away-count')).toHaveText('6');
+  await page.getByTestId('away-ok').click();
   await submitSolution(page);
   await expect(page.getByTestId('done')).toBeVisible();
 
@@ -80,7 +82,7 @@ test('UC-02: rapid switching produces clean pairs and trips the >3 flag', async 
   expect(s.flags).toContainEqual({ code: 'excessive_tab_switches', severity: 'high' });
 });
 
-test('refresh mid-test keeps the server deadline and the draft', async ({ page, request, baseURL }) => {
+test('refresh mid-test keeps the server deadline and the draft, and counts as leaving the page', async ({ page, request, baseURL }) => {
   await startAssessment(page, { name: 'Refresh Rita', email: 'rita@example.com' });
   await page.getByTestId('code-editor').fill('// work in progress');
   await page.waitForTimeout(2500);
@@ -90,12 +92,22 @@ test('refresh mid-test keeps the server deadline and the draft', async ({ page, 
   const after = await page.getByTestId('timer').textContent();
   expect(after <= before).toBe(true); // "14:57" <= "14:58": no fresh 15:00
   expect(after).not.toBe('15:00');
+  // Root-cause regression: leaving the page used to record only session_resumed, never a switch.
+  await expect(page.getByTestId('away-warning')).toBeVisible();
+  await expect(page.getByTestId('counters')).toContainText('Tab switches: 1');
+  await page.getByTestId('away-ok').click();
 
   await submitSolution(page);
   await expect(page.getByTestId('done')).toBeVisible();
   const { sessions } = await apiGet(request, baseURL, '/api/reviewer/sessions');
   const detail = await apiGet(request, baseURL, `/api/reviewer/sessions/${sessions.find((x) => x.email === 'rita@example.com').id}`);
   expect(detail.events.some((e) => e.type === 'session_resumed')).toBe(true);
+  const nav = detail.events.filter((e) => e.type.startsWith('integrity_'));
+  expect(nav.map((e) => [e.type, e.data.reason])).toEqual([
+    ['integrity_blur', 'navigation'],
+    ['integrity_focus', 'navigation'],
+  ]);
+  expect(detail.stats.tabSwitches).toBe(1);
 });
 
 test('reviewer roster polls on an interval instead of re-fetching every render (BUG-02)', async ({ page }) => {

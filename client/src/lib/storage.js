@@ -37,4 +37,6 @@ export const keys = {
   pendingSubmission: (id) => `pa.pendingSubmission.${id}`,
   loadedBefore: (id) => `pa.loaded.${id}`,
   reviewerKey: 'pa.reviewerKey',
+  away: (id) => `pa.away.${id}`, // set when the candidate left the assessment page itself
+  counts: (id) => `pa.counts.${id}`, // status-bar counters, kept across reloads
 };

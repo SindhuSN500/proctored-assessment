@@ -52,7 +52,7 @@ npm run test:all          # everything
 
 If you already have Chrome installed you can skip the Playwright download: `PW_CHROME_PATH=/path/to/chrome npm run test:e2e`.
 
-Current results: **244 Vitest tests** (185 unit, 59 integration) and **15 Playwright tests**, all passing. Coverage of server, shared and client logic modules: ~94% statements, ~90% branches.
+Current results: **258 Vitest tests** (193 unit, 65 integration) and **17 Playwright tests**, all passing. Coverage of server, shared and client logic modules: ~94% statements, ~90% branches.
 
 | Suite | File | What it proves |
 |---|---|---|
@@ -67,6 +67,7 @@ Current results: **244 Vitest tests** (185 unit, 59 integration) and **15 Playwr
 | Unit | `tests/unit/workspace.test.js` | Per-language drafts survive switching and refresh, starter code on first visit, tampered storage ignored; editor indentation rules |
 | Integration | `tests/integration/api.test.js` | Every endpoint over HTTP with an in-memory DB and a fake clock: UC-01 to UC-06, auth, payload tampering, concurrent submits, submissions in each language, language validation, auto-submit language, language-switch telemetry, hidden test cases never sent to candidates but returned to reviewers |
 | Integration | `tests/integration/migration.test.js` | An existing database without the `language` column is upgraded in place and old rows survive |
+| E2E | `tests/e2e/integrity-telemetry.spec.js` | The integrity scenario end to end: 4 tab switches (with the return warning each time), a 150-character paste, a 65-second wait for the 30-second snapshots, submit, then the reviewer page shows 4 switches, the large paste, both flags, the flagged-event count and the snapshot gallery; leaving through another address is recorded too |
 | E2E | `tests/e2e/*.spec.js` | Real browser: blocked onboarding; **start → focus switch → paste → submit → reviewer view**; rapid switching; refresh resume; offline at 00:00 then reconnect (with the selected language); roster polling; language switching keeps drafts, timer and paste count; refresh keeps language; auto-indent; candidates see only sample test cases while reviewers see sample and hidden ones; live camera check on a real (fake-device) video stream reports "no face" and shows it to the reviewer; no-camera fallback; submit confirmation (cancel, Escape, double-click), reset code, sample test console |
 
 ## Architecture
@@ -99,6 +100,7 @@ tests/             unit/ integration/ e2e/
 - **Clean focus signals.** `blur`, `focus` and `visibilitychange` fire in overlapping combinations. A small state machine turns them into strictly alternating blur/focus events with strictly increasing timestamps.
 - **Nothing crashes the reviewer.** Stored rows are normalized defensively; unreadable payloads or unknown types become `corrupt` events that render as a hatched "Unreadable telemetry event" row, and every timeline row sits in its own error boundary.
 - **One question, six languages.** The problem uses stdin/stdout, so the statement, input/output format, constraints and samples are identical in every language. `shared/languages.js` is the single list of languages, used by the dropdown, the editor's highlighting and indentation, and the API's validation.
+- **Integrity telemetry is never silently lost.** Leaving the assessment page itself (reload, closing the tab, typing another address) is recorded as a `navigation` blur when the page goes away and paired with a focus when the candidate comes back, so it counts as a tab switch. The header has no links during the test. On return the candidate sees a "You left the assessment" warning with the running count. At submit, anything still queued is sent inside the submission and stored (de-duplicated by event id) before the session is finalized. Every snapshot carries its capture time and the first 8 characters of the session id; the server rejects one stamped for a different session. Frames without a camera are labelled **Mock capture** on the image and on the reviewer page.
 - **Privacy by default.** Paste events record the length only, never the content. Tokens are stored as SHA-256 hashes.
 
 ## Candidate workspace
@@ -170,6 +172,7 @@ All responses are JSON. Errors look like `{ "error": { "code", "message", "detai
 |---|---|---|---|
 | `POST /api/sessions/start` `{name, email, consent:{webcam,screen}}` | none | `201` token, `expiresAt`, `serverNow`, question | `400` field errors, `409 active_session_exists` |
 | `GET /api/sessions/current` (resume after refresh) | Bearer | `200` | `401` |
+| `POST /api/sessions/submit` also accepts `events:[…]` (≤200): unsent telemetry, stored before finalizing | Bearer | as below | `400` if not an array, `413` if too many |
 | `POST /api/sessions/events` `{events:[{id,type,ts,data}]}` | Bearer | `202 {accepted, duplicates, rejected[]}` | `400`, `409 session_closed`, `413` (>200 events) |
 | `POST /api/sessions/submit` `{code, language, submissionId, reason}` | Bearer | `201`, or `200` replay (both include `language`) | `400` (incl. missing/unsupported `language`), `409 already_submitted`, `413` |
 | `GET /api/reviewer/sessions` | `x-reviewer-key` | `200 {sessions}` with status, score, flaggedEventCount, flags, `language`, `currentLanguage` | `401` |

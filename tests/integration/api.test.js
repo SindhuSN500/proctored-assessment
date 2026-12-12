@@ -469,3 +469,72 @@ describe('happy path: start → focus switch → paste → submit → reviewer',
     expect(detail.events.map((e) => e.type)).toEqual([EVENT_TYPES.SNAPSHOT, EVENT_TYPES.BLUR, EVENT_TYPES.FOCUS, EVENT_TYPES.PASTE]);
   });
 });
+
+describe('integrity telemetry is never lost at submit (BUG-15)', () => {
+  const tinyJpeg = 'data:image/jpeg;base64,/9j/4AAQ';
+
+  it('stores the events sent with the submission before finalizing, and the reviewer sees them', async () => {
+    const { token, sessionId } = await startedSession();
+    const unsent = [
+      ev(EVENT_TYPES.BLUR, 10_000, { reason: 'visibility' }),
+      ev(EVENT_TYPES.FOCUS, 11_000, { reason: 'visibility' }),
+      ev(EVENT_TYPES.PASTE, 12_000, { length: 150 }),
+      ev(EVENT_TYPES.SNAPSHOT, 30_000, { image: tinyJpeg, source: 'synthetic', session: sessionId.slice(0, 8) }),
+    ];
+    const res = await submit(token, { code: 'x', submissionId: 'sub-carry-001', events: unsent });
+    expect(res.status).toBe(201);
+
+    const detail = await reviewer(`/sessions/${sessionId}`);
+    const types = detail.body.events.map((e) => e.type);
+    expect(types).toEqual(expect.arrayContaining(unsent.map((e) => e.type)));
+    expect(detail.body.stats).toMatchObject({ tabSwitches: 1, pastes: 1, largePastes: 1, snapshots: 1 });
+    expect(detail.body.flags).toContainEqual(expect.objectContaining({ code: 'large_paste' }));
+  });
+
+  it('a replayed submit with the same id stores nothing twice and returns the same body', async () => {
+    const { token, sessionId } = await startedSession();
+    const unsent = [ev(EVENT_TYPES.BLUR, 5_000, { reason: 'window' }), ev(EVENT_TYPES.FOCUS, 6_000, { reason: 'window' })];
+    const first = await submit(token, { code: 'x', submissionId: 'sub-carry-002', events: unsent });
+    const again = await submit(token, { code: 'x', submissionId: 'sub-carry-002', events: unsent });
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(first.body);
+    const detail = await reviewer(`/sessions/${sessionId}`);
+    expect(detail.body.events.filter((e) => e.type.startsWith('integrity_'))).toHaveLength(2);
+  });
+
+  it('events already sent and re-sent with the submission are de-duplicated', async () => {
+    const { token, sessionId } = await startedSession();
+    const blur = ev(EVENT_TYPES.BLUR, 5_000, { reason: 'visibility' });
+    expect((await events(token, [blur])).status).toBe(202);
+    await submit(token, { code: 'x', submissionId: 'sub-carry-003', events: [blur] });
+    const detail = await reviewer(`/sessions/${sessionId}`);
+    expect(detail.body.stats.tabSwitches).toBe(1);
+  });
+
+  it('rejects a malformed events field on submit without finalizing', async () => {
+    const { token } = await startedSession();
+    expect((await submit(token, { code: 'x', submissionId: 'sub-carry-004', events: 'nope' })).status).toBe(400);
+    expect((await submit(token, { code: 'x', submissionId: 'sub-carry-005' })).status).toBe(201);
+  });
+
+  it('a snapshot stamped with another session is rejected, not stored against this one', async () => {
+    const { token, sessionId } = await startedSession();
+    const foreign = ev(EVENT_TYPES.SNAPSHOT, 30_000, { image: tinyJpeg, source: 'synthetic', session: 'zzzz9999' });
+    await events(token, [foreign]);
+    const detail = await reviewer(`/sessions/${sessionId}`);
+    expect(detail.body.events.filter((e) => e.type === EVENT_TYPES.SNAPSHOT && !e.corrupt)).toHaveLength(0);
+  });
+
+  it('records leaving the page as a navigation switch that counts toward the flag', async () => {
+    const { token, sessionId } = await startedSession();
+    const list = [];
+    for (let i = 0; i < 4; i++) {
+      list.push(ev(EVENT_TYPES.BLUR, 10_000 + i * 4_000, { reason: 'navigation' }));
+      list.push(ev(EVENT_TYPES.FOCUS, 12_000 + i * 4_000, { reason: 'navigation' }));
+    }
+    await events(token, list);
+    const detail = await reviewer(`/sessions/${sessionId}`);
+    expect(detail.body.stats.tabSwitches).toBe(4);
+    expect(detail.body.flags).toContainEqual(expect.objectContaining({ code: 'excessive_tab_switches' }));
+  });
+});

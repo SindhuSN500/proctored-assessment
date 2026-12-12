@@ -124,3 +124,39 @@ describe('normalizeStoredEvent', () => {
     expect(normalizeStoredEvent({}).type).toBe('unknown');
   });
 });
+
+describe('integrity telemetry fixes (BUG-14, BUG-15)', () => {
+  it('keeps the "navigation" reason for leaving the page itself', () => {
+    for (const type of [EVENT_TYPES.BLUR, EVENT_TYPES.FOCUS]) {
+      const r = validateEvent({ ...base, type, data: { reason: 'navigation' } });
+      expect(r.ok).toBe(true);
+      expect(r.event.data.reason).toBe('navigation');
+    }
+  });
+
+  it('still maps an unknown reason to "window"', () => {
+    expect(validateEvent({ ...base, type: EVENT_TYPES.BLUR, data: { reason: 'teleport' } }).event.data.reason).toBe('window');
+  });
+
+  it('accepts a snapshot stamped with its own session and keeps the stamp', () => {
+    const r = validateEvent(
+      { ...base, type: EVENT_TYPES.SNAPSHOT, data: { image: tinyJpeg, source: 'synthetic', session: 'abcd1234' } },
+      { sessionId: 'abcd1234-ffff-4000-8000-000000000000' },
+    );
+    expect(r.ok).toBe(true);
+    expect(r.event.data).toMatchObject({ source: 'synthetic', session: 'abcd1234' });
+  });
+
+  it('rejects a snapshot stamped with another session', () => {
+    const r = validateEvent(
+      { ...base, type: EVENT_TYPES.SNAPSHOT, data: { image: tinyJpeg, source: 'synthetic', session: 'zzzz9999' } },
+      { sessionId: 'abcd1234-ffff-4000-8000-000000000000' },
+    );
+    expect(r.ok).toBe(false);
+  });
+
+  it('accepts an unstamped snapshot from older clients', () => {
+    const r = validateEvent({ ...base, type: EVENT_TYPES.SNAPSHOT, data: { image: tinyJpeg, source: 'webcam' } }, { sessionId: 'abcd1234' });
+    expect(r.ok).toBe(true);
+  });
+});

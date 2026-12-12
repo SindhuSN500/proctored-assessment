@@ -107,4 +107,13 @@ describe('submitter (UC-04 / UC-05)', () => {
     await s.submit({});
     expect(submitFn).toHaveBeenCalledWith({ code: 'saved', reason: 'auto', submissionId: 'sub-cached-1' });
   });
+
+  it('includes unsent telemetry in the payload and keeps it for retries (BUG-15)', async () => {
+    const store = memoryStore();
+    const submitFn = vi.fn(async () => ({ data: { ok: true } }));
+    const s = createSubmitter({ submitFn, store, storageKey: 'k' });
+    const events = [{ id: 'evt-aaaaaaaa', type: 'integrity_blur', ts: 1, data: { reason: 'window' } }];
+    await s.submit({ code: 'x', language: 'java', reason: 'manual', events });
+    expect(submitFn.mock.calls[0][0]).toMatchObject({ code: 'x', language: 'java', events });
+  });
 });

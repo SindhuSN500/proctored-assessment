@@ -74,6 +74,25 @@ export class TelemetryQueue {
     return { sent: 0 };
   }
 
+  /**
+   * Events small enough to send while the page is unloading (browsers cap a
+   * keepalive request at about 64 KB). Snapshots are left out; everything stays
+   * in the persisted queue, so the next page load sends it again and the server
+   * de-duplicates by id.
+   */
+  pendingForUnload(maxBytes = 48_000) {
+    const out = [];
+    let bytes = 2;
+    for (const e of this.pending) {
+      if (e.type === 'snapshot_capture') continue;
+      const size = JSON.stringify(e).length + 1;
+      if (bytes + size > maxBytes) break;
+      out.push(e);
+      bytes += size;
+    }
+    return out;
+  }
+
   close() {
     this.closed = true;
     this.pending = [];
