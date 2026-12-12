@@ -52,16 +52,9 @@ await candidate(page, B, 'Priya Sharma', 'priya@example.com', async (p) => {
   await blurFocus(p);
   await p.getByTestId('language-select').selectOption('python');
   await paste(p, 240);
-  await p.getByTestId('add-testcase').click();
-  await p.getByLabel('Test case 1 input').fill('4\n2 7 11 15\n9');
-  await p.getByLabel('Test case 1 expected output').fill('0 1');
-  await p.getByTestId('add-testcase').click();
-  await p.getByLabel('Test case 2 input').fill('2\n-5 5\n0');
-  await p.getByLabel('Test case 2 expected output').fill('0 1');
   await p.getByTestId('code-editor').fill('import sys\n\n\ndef main():\n    data = sys.stdin.read().split()\n    n = int(data[0])\n    nums = list(map(int, data[1:1 + n]))\n    target = int(data[1 + n])\n\n    seen = {}\n    for i, x in enumerate(nums):\n        if target - x in seen:\n            print(seen[target - x], i)\n            return\n        seen[x] = i\n\n\nif __name__ == "__main__":\n    main()\n');
 });
-await page.evaluate(() => window.scrollTo(0, 0));
-await shot(page, '02-workspace', true);
+await shot(page, '02-workspace');
 await page.getByTestId('submit').click();
 await page.getByTestId('done').waitFor();
 await shot(page, '03-submitted');

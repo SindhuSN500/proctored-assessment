@@ -1,5 +1,4 @@
 import { DEFAULT_LANGUAGE, getLanguage, isSupportedLanguage, LEGACY_LANGUAGE } from '../../../shared/languages.js';
-import { TEST_CASE_LIMITS } from '../../../shared/testCases.js';
 
 /**
  * The candidate's workspace: the selected language plus one draft per language.
@@ -7,20 +6,13 @@ import { TEST_CASE_LIMITS } from '../../../shared/testCases.js';
  * tested and never loses code. A language with no draft shows its starter code;
  * only code the candidate actually edits is stored.
  *
- * Shape: { language: 'java', drafts: { java: '...', python: '...' }, testCases: [{ input, expectedOutput }] }
- * Test cases belong to the problem, not a language, so they survive language switches.
+ * Shape: { language: 'java', drafts: { java: '...', python: '...' } }
  */
 
 /** Builds a workspace from storage, ignoring anything malformed or unsupported. */
 export function loadWorkspace(saved, legacyDraft) {
-  const ws = { language: DEFAULT_LANGUAGE, drafts: {}, testCases: [] };
+  const ws = { language: DEFAULT_LANGUAGE, drafts: {} };
   if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-    if (Array.isArray(saved.testCases)) {
-      ws.testCases = saved.testCases
-        .filter((tc) => tc && typeof tc.input === 'string' && typeof tc.expectedOutput === 'string')
-        .slice(0, TEST_CASE_LIMITS.MAX_CASES)
-        .map(({ input, expectedOutput }) => ({ input, expectedOutput }));
-    }
     if (isSupportedLanguage(saved.language)) ws.language = saved.language;
     if (saved.drafts && typeof saved.drafts === 'object') {
       for (const [lang, code] of Object.entries(saved.drafts)) {
@@ -52,21 +44,4 @@ export function switchLanguage(ws, next) {
   if (!isSupportedLanguage(next)) throw new RangeError(`Unsupported language: ${String(next)}`);
   if (next === ws.language) return ws;
   return { ...ws, language: next };
-}
-
-/** Adds an empty test case, up to the limit (returns the same object when full). */
-export function addTestCase(ws) {
-  if (ws.testCases.length >= TEST_CASE_LIMITS.MAX_CASES) return ws;
-  return { ...ws, testCases: [...ws.testCases, { input: '', expectedOutput: '' }] };
-}
-
-/** Edits one field ('input' or 'expectedOutput') of one test case. */
-export function updateTestCase(ws, index, field, value) {
-  if (!['input', 'expectedOutput'].includes(field) || !ws.testCases[index]) return ws;
-  const clipped = String(value).slice(0, TEST_CASE_LIMITS.MAX_FIELD_CHARS);
-  return { ...ws, testCases: ws.testCases.map((tc, i) => (i === index ? { ...tc, [field]: clipped } : tc)) };
-}
-
-export function removeTestCase(ws, index) {
-  return { ...ws, testCases: ws.testCases.filter((_, i) => i !== index) };
 }

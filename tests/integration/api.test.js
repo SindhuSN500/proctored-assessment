@@ -2,7 +2,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../server/app.js';
 import { openDatabase } from '../../server/db/database.js';
-import { EVENT_TYPES } from '../../shared/constants.js';
+import { EVENT_TYPES, QUESTION } from '../../shared/constants.js';
 import { LANGUAGES } from '../../shared/languages.js';
 
 const T0 = 1_750_000_000_000;
@@ -384,65 +384,34 @@ describe('multi-language submissions', () => {
   });
 });
 
-describe('candidate test cases', () => {
-  const cases = [
-    { input: '4\n2 7 11 15\n9', expectedOutput: '0 1' },
-    { input: '2\n-3 3\n0', expectedOutput: '0 1' },
-  ];
+describe('problem test cases', () => {
+  const hidden = QUESTION.testCases.filter((t) => t.visibility === 'hidden');
 
-  it('stores the candidate test cases with the submission and shows them to reviewers', async () => {
-    const { token, sessionId } = await startedSession();
-    const res = await submit(token, { code: 'x', language: 'python', testCases: cases, submissionId: 'sub-tc-000001' });
-    expect(res.status).toBe(201);
-    expect(res.body.testCaseCount).toBe(2);
-    expect((await reviewer(`/sessions/${sessionId}`)).body.testCases).toEqual(cases);
-    const row = (await reviewer('/sessions')).body.sessions.find((x) => x.id === sessionId);
-    expect(row.testCaseCount).toBe(2);
+  it('candidates get only the sample test cases, never the hidden ones', async () => {
+    const started = await start();
+    const current = await request(app).get('/api/sessions/current').set('Authorization', `Bearer ${started.body.token}`);
+    for (const body of [started.body, current.body]) {
+      expect(body.question.samples).toEqual([
+        { input: '4\n2 7 11 15\n9', output: '0 1', explanation: expect.any(String) },
+        { input: '3\n3 2 4\n6', output: '1 2', explanation: expect.any(String) },
+      ]);
+      expect(body.question).not.toHaveProperty('testCases');
+      const raw = JSON.stringify(body);
+      expect(raw).not.toMatch(/hidden/i);
+      hidden.forEach((t) => expect(raw).not.toContain(JSON.stringify(t.input).slice(1, -1)));
+    }
   });
 
-  it('auto-submission keeps the test cases', async () => {
-    const { token, sessionId } = await startedSession();
-    clock.advance(15 * MIN + 1000);
-    await submit(token, { code: 'x', testCases: cases, reason: 'auto', submissionId: 'sub-tc-auto-01' });
-    expect((await reviewer(`/sessions/${sessionId}`)).body).toMatchObject({ submissionReason: 'auto', testCases: cases });
+  it('reviewers get every test case, sample and hidden', async () => {
+    const { sessionId } = await startedSession();
+    const detail = (await reviewer(`/sessions/${sessionId}`)).body;
+    expect(detail.problemTestCases).toEqual(QUESTION.testCases);
+    expect(detail.problemTestCases.filter((t) => t.visibility === 'hidden').length).toBe(hidden.length);
   });
 
-  it('test cases are optional', async () => {
-    const { token, sessionId } = await startedSession();
-    expect((await submit(token, { code: 'x', submissionId: 'sub-tc-none-1' })).status).toBe(201);
-    expect((await reviewer(`/sessions/${sessionId}`)).body.testCases).toEqual([]);
-  });
-
-  it('strips unknown fields and blank rows', async () => {
-    const { token, sessionId } = await startedSession();
-    await submit(token, {
-      code: 'x',
-      testCases: [{ input: '1', expectedOutput: '2', passed: true, score: 100 }, { input: '', expectedOutput: ' ' }],
-      submissionId: 'sub-tc-strip-1',
-    });
-    expect((await reviewer(`/sessions/${sessionId}`)).body.testCases).toEqual([{ input: '1', expectedOutput: '2' }]);
-  });
-
-  it.each([
-    ['too many', Array.from({ length: 11 }, () => ({ input: 'x', expectedOutput: 'y' }))],
-    ['not an array', 'x'],
-    ['non-text fields', [{ input: { a: 1 }, expectedOutput: '' }]],
-    ['an over-long field', [{ input: 'x'.repeat(2001), expectedOutput: '' }]],
-  ])('rejects %s with 400 and keeps the session open', async (_n, testCases) => {
-    const { token, sessionId } = await startedSession();
-    const res = await submit(token, { code: 'x', testCases, submissionId: 'sub-tc-bad-001' });
-    expect(res.status).toBe(400);
-    expect(res.body.error.details).toHaveProperty('testCases');
-    expect((await reviewer(`/sessions/${sessionId}`)).body.status).toBe('in_progress');
-  });
-
-  it('reads a corrupt stored value as no test cases instead of failing', async () => {
-    const { token, sessionId } = await startedSession();
-    await submit(token, { code: 'x', testCases: cases, submissionId: 'sub-tc-corrupt' });
-    db.prepare('UPDATE sessions SET test_cases = ? WHERE id = ?').run('{not json', sessionId);
-    const res = await reviewer(`/sessions/${sessionId}`);
-    expect(res.status).toBe(200);
-    expect(res.body.testCases).toEqual([]);
+  it('the roster stays light and does not repeat the test cases', async () => {
+    await startedSession();
+    expect((await reviewer('/sessions')).body.sessions[0]).not.toHaveProperty('problemTestCases');
   });
 });
 

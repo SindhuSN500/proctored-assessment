@@ -33,7 +33,7 @@ export default function ReviewerSession() {
   if (!s) return <section className="card">Loading…</section>;
 
   const stats = s.stats ?? {};
-  const testCases = Array.isArray(s.testCases) ? s.testCases : [];
+  const problemTests = Array.isArray(s.problemTestCases) ? s.problemTestCases : [];
   return (
     <div className="audit" data-testid="session-audit">
       <Link to="/reviewer" className="small">← All attempts</Link>
@@ -88,25 +88,30 @@ export default function ReviewerSession() {
             </div>
             <ErrorBoundary><CodeView code={s.code} language={s.language} /></ErrorBoundary>
           </section>
-          <section className="card" data-testid="reviewer-testcases">
-            <h2>Candidate test cases {testCases.length ? `(${testCases.length})` : ''}</h2>
-            {testCases.length ? (
+          <section className="card" data-testid="problem-testcases">
+            <h2>Problem test cases</h2>
+            <p className="muted small">
+              Check the submitted code against these by reading it: the app does not run code. Hidden cases are never shown to the candidate.
+            </p>
+            {problemTests.length ? (
               <table className="tc-table">
-                <thead><tr><th>#</th><th>Input</th><th>Expected output</th></tr></thead>
+                <thead>
+                  <tr><th>Test</th><th>Input</th><th>Expected</th><th>What it checks</th></tr>
+                </thead>
                 <tbody>
-                  {testCases.map((tc, i) => (
-                    <tr key={i} data-testid="reviewer-testcase">
-                      <td className="muted">{i + 1}</td>
+                  {problemTests.map((tc) => (
+                    <tr key={tc.id} data-testid={`problem-test-${tc.visibility}`}>
+                      <td><span className={`tag vis-${tc.visibility}`}>{tc.visibility === 'hidden' ? 'Hidden' : 'Sample'}</span></td>
                       <td><pre>{tc.input}</pre></td>
-                      <td><pre>{tc.expectedOutput}</pre></td>
+                      <td><pre>{tc.output}</pre></td>
+                      <td className="small">{tc.checks}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             ) : (
-              <p className="muted">{s.submittedAt ? 'The candidate did not write any test cases.' : 'Shown here once the answer is submitted.'}</p>
+              <p className="muted">No test cases are defined for this problem.</p>
             )}
-            <p className="muted small">Written by the candidate before submitting. They are not executed.</p>
           </section>
         </div>
         <section className="card">

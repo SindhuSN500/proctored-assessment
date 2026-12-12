@@ -68,20 +68,16 @@
 | TC-89 | F | Auto-indent | Python: type `def f(x):`, Enter, type immediately | Next line indented 4 spaces; characters stay in typed order | E2E, UNIT:workspace | ✅ |
 | TC-90 | F | Long line / scroll alignment | Type a line wider than the editor and scroll | Highlighted text, caret and line numbers stay aligned | — | 🔲 Manual |
 
-## Candidate test cases
+## Problem test cases
 
 | ID | Type | Scenario | Steps | Expected | Coverage | Status |
 |---|---|---|---|---|---|---|
-| TC-91 | F | Add test cases before submitting | Add two cases with input and expected output, submit | Both stored and shown in the reviewer's "Candidate test cases" table; roster count 2 | E2E, INT | ✅ |
-| TC-92 | F | Optional | Submit without adding any | Accepted; reviewer shows "did not write any test cases" | INT | ✅ |
-| TC-93 | E | Blank row | Add a row and leave it empty | Not stored | E2E, INT, UNIT:workspace | ✅ |
-| TC-94 | F | Survive language switch and refresh | Add cases, switch language, reload | Same cases still there | E2E, UNIT:workspace | ✅ |
-| TC-95 | F | Included in auto-submit | Add a case, go offline, let time run out, reconnect | Stored with the auto-submission | E2E (expiry), INT | ✅ |
-| TC-96 | F | Locked after time is up | Reach 00:00 | Add button and case fields disabled | E2E (expiry) | ✅ |
-| TC-97 | E | Limit | Try to add an 11th case | Button disabled at 10; API rejects 11 with 400 | UNIT:workspace, INT | ✅ |
-| TC-98 | S | Tampered payload | Send non-text fields, a 2,001-char field, a non-array, or extra fields like `passed: true` | 400 for invalid shapes; extra fields stripped | INT, UNIT:workspace | ✅ |
-| TC-99 | E | Corrupt stored value | Stored JSON is unreadable | Reviewer page loads; shows no test cases | INT | ✅ |
-| TC-100 | S | Not counted as editor paste | Paste into a test-case box | Paste counter unchanged (only the code editor is monitored) | E2E | ✅ |
+| TC-91 | F | Samples shown to the candidate | Start an assessment | Statement shows Sample 1 and Sample 2 with input, output and explanation | E2E, INT | ✅ |
+| TC-92 | S | Hidden cases never reach the candidate | Inspect `/start` and `/current` responses and the page text | No hidden inputs, no "hidden" wording, no `testCases` field | INT, E2E | ✅ |
+| TC-93 | F | Reviewer sees all cases | Open a session audit | "Problem test cases" table: 2 Sample + 5 Hidden, with input, expected output and what each checks | E2E, INT | ✅ |
+| TC-94 | F | Test data is correct | Run the unit suite | Each case matches the input format and constraints, has exactly one answer, and it equals the expected output | UNIT:problemTests | ✅ |
+| TC-95 | F | Roster stays light | List sessions | Roster rows do not include the test cases | INT | ✅ |
+| TC-96 | F | Same tests for every language | Switch languages | Samples unchanged; reviewer table unchanged | E2E (languages), INT | ✅ |
 
 ## Server and security
 

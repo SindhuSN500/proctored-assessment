@@ -52,7 +52,7 @@ npm run test:all          # everything
 
 If you already have Chrome installed you can skip the Playwright download: `PW_CHROME_PATH=/path/to/chrome npm run test:e2e`.
 
-Current results: **217 Vitest tests** (154 unit, 63 integration) and **10 Playwright tests**, all passing. Coverage of server, shared and client logic modules: ~94% statements, ~90% branches.
+Current results: **215 Vitest tests** (158 unit, 57 integration) and **10 Playwright tests**, all passing. Coverage of server, shared and client logic modules: ~94% statements, ~90% branches.
 
 | Suite | File | What it proves |
 |---|---|---|
@@ -62,10 +62,11 @@ Current results: **217 Vitest tests** (154 unit, 63 integration) and **10 Playwr
 | Unit | `tests/unit/client-telemetry.test.js` | Onboarding validation, focus state machine under rapid switching, paste handling, telemetry queue (in-flight guard, retry, persistence) |
 | Unit | `tests/unit/submitter.test.js` | Local caching, backoff retry with a stable submission id, double-click sharing, 409 handling, language kept in the cached payload |
 | Unit | `tests/unit/languages.test.js` | The six languages, Java default, strict id validation, starter code, language-independent question |
-| Unit | `tests/unit/workspace.test.js` | Per-language drafts survive switching and refresh, starter code on first visit, tampered storage ignored; editor indentation rules; candidate test cases (add/edit/remove, limits, validation) |
-| Integration | `tests/integration/api.test.js` | Every endpoint over HTTP with an in-memory DB and a fake clock: UC-01 to UC-06, auth, payload tampering, concurrent submits, submissions in each language, language validation, auto-submit language, language-switch telemetry, candidate test cases (stored, optional, validated, kept on auto-submit) |
-| Integration | `tests/integration/migration.test.js` | An existing database without the `language` and `test_cases` columns is upgraded in place and old rows survive |
-| E2E | `tests/e2e/*.spec.js` | Real browser: blocked onboarding; **start → focus switch → paste → submit → reviewer view**; rapid switching; refresh resume; offline at 00:00 then reconnect (with the selected language); roster polling; language switching keeps drafts, timer and paste count; refresh keeps language; auto-indent; candidate test cases reach the reviewer |
+| Unit | `tests/unit/problemTests.test.js` | Every problem test case (sample and hidden) follows the input format and constraints, has exactly one answer, and that answer matches the expected output (checked by a reference solution) |
+| Unit | `tests/unit/workspace.test.js` | Per-language drafts survive switching and refresh, starter code on first visit, tampered storage ignored; editor indentation rules |
+| Integration | `tests/integration/api.test.js` | Every endpoint over HTTP with an in-memory DB and a fake clock: UC-01 to UC-06, auth, payload tampering, concurrent submits, submissions in each language, language validation, auto-submit language, language-switch telemetry, hidden test cases never sent to candidates but returned to reviewers |
+| Integration | `tests/integration/migration.test.js` | An existing database without the `language` column is upgraded in place and old rows survive |
+| E2E | `tests/e2e/*.spec.js` | Real browser: blocked onboarding; **start → focus switch → paste → submit → reviewer view**; rapid switching; refresh resume; offline at 00:00 then reconnect (with the selected language); roster polling; language switching keeps drafts, timer and paste count; refresh keeps language; auto-indent; candidates see only sample test cases while reviewers see sample and hidden ones |
 
 ## Architecture
 
@@ -108,20 +109,26 @@ tests/             unit/ integration/ e2e/
 - **Reviewer.** The roster has a Language column (the submitted language, or the currently selected one for attempts still in progress). The audit page shows the language and number of switches, and highlights the code with the right grammar. All integrity logs, timestamps, snapshots and flags are unchanged.
 - **No code execution.** The app does not run submitted code (it didn't before either), so there is no compiler or sandbox to extend.
 
-## Candidate test cases
+**Database change.** One nullable column, `sessions.language TEXT`, added by an idempotent migration (`server/db/database.js`, `COLUMN_MIGRATIONS`) that runs on startup. Existing databases are upgraded in place. Rows submitted before this change have `NULL` and are reported as JavaScript, the only language the app supported then.
 
-Before submitting, the candidate can write up to **10 test cases** in a "Your test cases" panel under the editor: an input (in the problem's input format) and the output they expect. This shows a reviewer how the candidate thought about edge cases.
+## Problem test cases
 
-- **Optional.** Submitting without test cases is allowed, so auto-submit at 00:00 can never be blocked.
-- **Language-independent.** Test cases belong to the problem, so they stay when the candidate switches language. They are autosaved with the drafts and survive a refresh.
-- **Submitted with the code**, manually or automatically, as `testCases: [{ input, expectedOutput }]`. The offline retry cache includes them.
-- **Validated on the server** (`shared/testCases.js`, shared with the client): at most 10 cases, text only, 2,000 characters per field. Unknown fields are dropped and completely blank rows are ignored. Anything invalid gets `400`.
-- **Shown to reviewers** in a "Candidate test cases" table on the audit page; the roster API includes `testCaseCount`.
-- **Not executed.** There is no code execution engine, so test cases are evidence of the candidate's thinking, not a pass/fail result. Typing in these boxes is not editor activity, so it isn't logged as a clipboard event.
+The problem comes with its own test cases, defined in `shared/constants.js` (`QUESTION.testCases`), the same for every language:
 
-**Database changes.** Two nullable columns on `sessions`, added by an idempotent migration (`server/db/database.js`, `COLUMN_MIGRATIONS`) that runs on startup, so existing databases are upgraded in place:
-- `language TEXT`: rows submitted before this change have `NULL` and are reported as JavaScript, the only language the app supported then.
-- `test_cases TEXT`: a JSON array. `NULL` or an unreadable value reads as no test cases.
+| Test | Visibility | Input (n / nums / target) | Expected | What it checks |
+|---|---|---|---|---|
+| sample-1 | Sample | `4` / `2 7 11 15` / `9` | `0 1` | Basic case |
+| sample-2 | Sample | `3` / `3 2 4` / `6` | `1 2` | Must not reuse the same element (3 + 3) |
+| hidden-duplicates | Hidden | `2` / `3 3` / `6` | `0 1` | Equal values at two different indices |
+| hidden-negatives | Hidden | `4` / `-1 -2 -3 -5` / `-8` | `2 3` | All numbers negative |
+| hidden-zeros | Hidden | `4` / `0 4 3 0` / `0` | `0 3` | Target 0 with two zeros far apart |
+| hidden-extremes | Hidden | `5` / `1000000000 1 2 3 -1000000000` / `0` | `0 4` | Values at the ±10^9 limits |
+| hidden-last-pair | Hidden | `5` / `2 5 5 11 30` / `41` | `3 4` | Answer is the last two elements |
+
+- **Candidates see only the samples**, in the problem statement. Hidden cases are never sent to the browser: the candidate endpoints include only `samples`, and a test asserts that no hidden input appears in their responses.
+- **Reviewers see all of them** in a "Problem test cases" table next to the submitted code (`problemTestCases` on the reviewer detail endpoint), so they can check the solution against edge cases.
+- **Not executed.** The app has no code execution engine, so there is no automatic pass/fail: the reviewer checks the code by reading it. Adding a sandboxed runner (e.g. per-language containers or a judge service) would be the next step if automatic grading is needed.
+- **The test cases themselves are tested.** `tests/unit/problemTests.test.js` runs a reference solution over every case and fails if an input breaks the stated format or constraints, has more than one valid answer, or doesn't match its expected output.
 
 ## API
 
@@ -132,11 +139,11 @@ All responses are JSON. Errors look like `{ "error": { "code", "message", "detai
 | `POST /api/sessions/start` `{name, email, consent:{webcam,screen}}` | none | `201` token, `expiresAt`, `serverNow`, question | `400` field errors, `409 active_session_exists` |
 | `GET /api/sessions/current` (resume after refresh) | Bearer | `200` | `401` |
 | `POST /api/sessions/events` `{events:[{id,type,ts,data}]}` | Bearer | `202 {accepted, duplicates, rejected[]}` | `400`, `409 session_closed`, `413` (>200 events) |
-| `POST /api/sessions/submit` `{code, language, testCases?, submissionId, reason}` | Bearer | `201`, or `200` replay (both include `language`, `testCaseCount`) | `400` (incl. missing/unsupported `language`, invalid `testCases`), `409 already_submitted`, `413` |
-| `GET /api/reviewer/sessions` | `x-reviewer-key` | `200 {sessions}` with status, score, flaggedEventCount, flags, `language`, `currentLanguage`, `testCaseCount` | `401` |
-| `GET /api/reviewer/sessions/:id` | `x-reviewer-key` | `200` full audit: code, `language`, `currentLanguage`, `testCases`, events, flags, stats (incl. `languageSwitches`), away intervals | `401`, `404` |
+| `POST /api/sessions/submit` `{code, language, submissionId, reason}` | Bearer | `201`, or `200` replay (both include `language`) | `400` (incl. missing/unsupported `language`), `409 already_submitted`, `413` |
+| `GET /api/reviewer/sessions` | `x-reviewer-key` | `200 {sessions}` with status, score, flaggedEventCount, flags, `language`, `currentLanguage` | `401` |
+| `GET /api/reviewer/sessions/:id` | `x-reviewer-key` | `200` full audit: code, `language`, `currentLanguage`, events, flags, stats (incl. `languageSwitches`), away intervals | `401`, `404` |
 
-`/start` and `/current` now return the question as `statement`, `inputFormat`, `outputFormat`, `constraints` and `samples`, plus `languages`, `defaultLanguage` and `testCaseLimits`. `language` is `null` until something is submitted; `currentLanguage` is the submitted language, or the last one selected (Java if none).
+`/start` and `/current` now return the question as `statement`, `inputFormat`, `outputFormat`, `constraints` and `samples` (sample test cases only), plus `languages` and `defaultLanguage`. The reviewer detail endpoint adds `problemTestCases` (sample and hidden). `language` is `null` until something is submitted; `currentLanguage` is the submitted language, or the last one selected (Java if none).
 
 Event types: `integrity_blur`, `integrity_focus`, `clipboard_paste` (`length`, `readable`), `snapshot_capture` (`image` data URL ≤ 80 KB, `source`), `session_resumed`, `language_change` (`from`, `to`: two different supported ids; informational, never flagged).
 
@@ -167,6 +174,6 @@ Event types: `integrity_blur`, `integrity_focus`, `clipboard_paste` (`length`, `
 
 This project was built with **Claude (Anthropic)** in a single chat session, as permitted by the assignment's AI policy. The chat link is shared with the submission.
 
-- **How it was used:** Claude drafted the architecture, server and client code, all three test suites, the walkthrough screenshot script, and this documentation from the assignment brief. It also ran the tests and the browser flows in a sandbox and fixed the bugs listed in [docs/BUG_LOG.md](docs/BUG_LOG.md). In a follow-up in the same chat, Claude implemented the multi-language feature from the requirements list I gave it (language list, Java default, per-language drafts, backend validation and storage, reviewer display, tests and docs), switched the database driver to `node:sqlite` after `better-sqlite3` failed to install on Windows, added the candidate test-case panel, and wrote the changes into my local copy.
+- **How it was used:** Claude drafted the architecture, server and client code, all three test suites, the walkthrough screenshot script, and this documentation from the assignment brief. It also ran the tests and the browser flows in a sandbox and fixed the bugs listed in [docs/BUG_LOG.md](docs/BUG_LOG.md). In a follow-up in the same chat, Claude implemented the multi-language feature from the requirements list I gave it (language list, Java default, per-language drafts, backend validation and storage, reviewer display, tests and docs), switched the database driver to `node:sqlite` after `better-sqlite3` failed to install on Windows, and wrote the changes into my local copy. It then added the problem's sample and hidden test cases (an earlier attempt had added a panel where candidates wrote their own test cases; I asked for it to be replaced, since test cases should come with the problem).
 - **What I did:** I set up the Git repository under my own account and pushed it to GitHub. I applied the Windows compatibility changes to `package.json`, `server/index.js` and `playwright.config.js` with Claude's guidance, after it pointed out that the original scripts used Unix-only syntax. I asked for the multi-language feature with a written list of requirements, ran the install and test suite on my Windows machine, and reviewed the README, test matrix and bug log.
 - **Ownership:** I have read the code and can explain every module, the timing and idempotency design, and the tests.

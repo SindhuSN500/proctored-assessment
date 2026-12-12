@@ -20,7 +20,7 @@ export function createSessionRepository(db) {
     finalize: db.prepare(`
       UPDATE sessions
          SET submitted_at = @submittedAt, submission_id = @submissionId, submission_reason = @reason,
-             submission_timing = @timing, code = @code, language = @language, test_cases = @testCases
+             submission_timing = @timing, code = @code, language = @language
        WHERE id = @id AND submitted_at IS NULL`),
     insertEvent: db.prepare(`
       INSERT OR IGNORE INTO events (session_id, client_event_id, type, client_ts, server_ts, data)
@@ -67,17 +67,6 @@ export function createSessionRepository(db) {
   };
 }
 
-/** Never throws: an unreadable stored value is reported as no test cases. */
-function parseTestCases(json) {
-  if (!json) return [];
-  try {
-    const parsed = JSON.parse(json);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
 function toSession(row) {
   if (!row) return null;
   return {
@@ -95,6 +84,5 @@ function toSession(row) {
     submissionTiming: row.submission_timing,
     code: row.code,
     language: row.language ?? null,
-    testCases: parseTestCases(row.test_cases),
   };
 }

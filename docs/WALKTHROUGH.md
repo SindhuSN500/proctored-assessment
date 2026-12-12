@@ -12,7 +12,7 @@ The candidate gives name and email and must tick both monitoring consents. Press
 ### 2. Timed workspace (UC-02, UC-03, heartbeat)
 After *Start*, the server sets the deadline and returns it with its current time. The 15:00 countdown is corrected for any difference between the candidate's clock and the server's.
 
-A dropdown above the editor offers **Java (default), Python, C, C++, JavaScript and C#**. Each language starts with starter code that reads the input as described, gets its own syntax highlighting, and keeps its own draft, so switching back and forth never loses work. Switching changes nothing about the session or the timer, and loading starter code is never counted as a paste. Here the candidate answered in Python. Under the editor, the candidate can add their own test cases (input and expected output) before submitting; they are sent with the code for the reviewer and are not run.
+A dropdown above the editor offers **Java (default), Python, C, C++, JavaScript and C#**. Each language starts with starter code that reads the input as described, gets its own syntax highlighting, and keeps its own draft, so switching back and forth never loses work. Switching changes nothing about the session or the timer, and loading starter code is never counted as a paste. Here the candidate answered in Python. The statement includes two sample test cases; the problem's hidden test cases are never shown to the candidate.
 
 The status bar shows what is being recorded: tab switches, pastes (length only), snapshots (a webcam frame, or a synthetic frame if no camera), and connection state. The draft autosaves locally, so a refresh restores both the code and the true remaining time.
 
@@ -36,7 +36,7 @@ At `/reviewer` (after entering the reviewer key): every attempt with its status 
 ![Roster](screenshots/05-reviewer-roster.png)
 
 ### 6. Session audit (UC-06)
-`/reviewer/sessions/:id` shows the candidate's own test cases, the language the answer was written in (and how many times the candidate switched), the submission timing (manual/auto, on time / within grace / late), summary flags, highlighted code and a chronological integrity timeline with snapshot thumbnails. Times are shown as offsets from the start; hover for the absolute time.
+`/reviewer/sessions/:id` shows the problem's test cases (the two samples plus five hidden edge cases, to check the code against), the language the answer was written in (and how many times the candidate switched), the submission timing (manual/auto, on time / within grace / late), summary flags, highlighted code and a chronological integrity timeline with snapshot thumbnails. Times are shown as offsets from the start; hover for the absolute time.
 
 ![Session audit](screenshots/06-session-audit.png)
 

@@ -4,7 +4,6 @@ import { EVENT_TYPES, SNAPSHOT_INTERVAL_MS } from '../../../shared/constants.js'
 import { formatClock } from '../../../shared/timing.js';
 import { LANGUAGES } from '../../../shared/languages.js';
 import CodeEditor from '../components/CodeEditor.jsx';
-import TestCasesPanel from '../components/TestCasesPanel.jsx';
 import { useCountdown } from '../hooks/useCountdown.js';
 import { api } from '../lib/api.js';
 import { attachFocusListeners, createFocusTracker } from '../lib/focusTracker.js';
@@ -13,7 +12,7 @@ import { captureFrame, openWebcam } from '../lib/snapshot.js';
 import { keys, safeStorage } from '../lib/storage.js';
 import { createSubmitter, SUBMIT_STATE } from '../lib/submitter.js';
 import { TelemetryQueue } from '../lib/telemetryQueue.js';
-import { addTestCase, codeFor, loadWorkspace, removeTestCase, switchLanguage, updateTestCase, withCode } from '../lib/workspace.js';
+import { codeFor, loadWorkspace, switchLanguage, withCode } from '../lib/workspace.js';
 
 const SESSION_CACHE = 'pa.sessionCache';
 
@@ -48,11 +47,9 @@ export default function Assessment() {
   // Refs give the auto-submit timer the latest code and language without re-subscribing.
   const codeRef = useRef(code);
   const languageRef = useRef(language);
-  const testCasesRef = useRef(workspace?.testCases ?? []);
   const videoRef = useRef(null);
   codeRef.current = code;
   languageRef.current = language;
-  testCasesRef.current = workspace?.testCases ?? [];
 
   // 1. Load the session from the server (authoritative deadline), with an offline fallback.
   useEffect(() => {
@@ -202,7 +199,7 @@ export default function Assessment() {
     setLocked(true);
     // Get queued telemetry to the server before the session closes, but never block on it.
     await Promise.race([queueRef.current?.drain(), sleep(3000)]);
-    submitterRef.current.submit({ code: codeRef.current, language: languageRef.current, testCases: testCasesRef.current, reason });
+    submitterRef.current.submit({ code: codeRef.current, language: languageRef.current, reason });
   }, []);
 
   const remaining = useCountdown({
@@ -282,13 +279,6 @@ export default function Assessment() {
             </select>
           </div>
           <CodeEditor value={code} onChange={onCodeChange} onPaste={onPaste} disabled={locked} language={language} />
-          <TestCasesPanel
-            testCases={workspace.testCases}
-            disabled={locked}
-            onAdd={() => setWorkspace((ws) => addTestCase(ws))}
-            onChange={(i, field, value) => setWorkspace((ws) => updateTestCase(ws, i, field, value))}
-            onRemove={(i) => setWorkspace((ws) => removeTestCase(ws, i))}
-          />
           <div className="actions">
             <span className="muted small">{locked ? 'Editor locked.' : 'You can submit once. This cannot be undone.'}</span>
             <button className="primary" type="button" onClick={() => doSubmit('manual')} disabled={locked} data-testid="submit">

@@ -52,13 +52,13 @@ describe('language catalog', () => {
 });
 
 describe('question is language-independent', () => {
-  it('has statement, input/output format, constraints and samples, and no per-language fields', () => {
+  it('has statement, input/output format, constraints and test cases, and no per-language fields', () => {
     expect(QUESTION.statement).toBeTruthy();
     expect(QUESTION.inputFormat.length).toBeGreaterThan(0);
     expect(QUESTION.outputFormat).toBeTruthy();
     expect(QUESTION.constraints.length).toBeGreaterThan(0);
-    expect(QUESTION.samples.length).toBeGreaterThan(0);
-    QUESTION.samples.forEach((s) => expect(s).toMatchObject({ input: expect.any(String), output: expect.any(String) }));
+    expect(QUESTION.testCases.length).toBeGreaterThan(0);
+    QUESTION.testCases.forEach((t) => expect(t).toMatchObject({ input: expect.any(String), output: expect.any(String) }));
     expect(QUESTION).not.toHaveProperty('language');
     expect(QUESTION).not.toHaveProperty('starterCode');
   });

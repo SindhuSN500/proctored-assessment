@@ -1,13 +1,16 @@
 import crypto from 'node:crypto';
-import { LIMITS, QUESTION, SESSION_STATUS, SUBMISSION_TIMING } from '../../shared/constants.js';
+import { LIMITS, QUESTION, sampleTestCases, SESSION_STATUS, SUBMISSION_TIMING } from '../../shared/constants.js';
 import { classifySubmission, computeExpiresAt, effectiveStatus, isOpen } from '../../shared/timing.js';
 import { normalizeStoredEvent, validateEvent } from '../domain/events.js';
 import { aggregateFlags } from '../domain/flags.js';
 import { badRequest, conflict, notFound, tooLarge, unauthorized } from './errors.js';
 import { DEFAULT_LANGUAGE, isSupportedLanguage, LANGUAGES, LEGACY_LANGUAGE } from '../../shared/languages.js';
-import { normalizeTestCases, TEST_CASE_LIMITS } from '../../shared/testCases.js';
 
-/** Question payload sent to candidates: identical for every language. */
+/**
+ * Question payload sent to candidates: identical for every language. Only the
+ * sample test cases are included; hidden ones never leave the server except
+ * on the reviewer endpoint.
+ */
 const questionView = () => ({
   id: QUESTION.id,
   title: QUESTION.title,
@@ -15,9 +18,8 @@ const questionView = () => ({
   inputFormat: QUESTION.inputFormat,
   outputFormat: QUESTION.outputFormat,
   constraints: QUESTION.constraints,
-  samples: QUESTION.samples,
+  samples: sampleTestCases().map(({ input, output, checks }) => ({ input, output, explanation: checks })),
   languages: LANGUAGES.map(({ id, label }) => ({ id, label })),
-  testCaseLimits: TEST_CASE_LIMITS,
   defaultLanguage: DEFAULT_LANGUAGE,
 });
 
@@ -135,8 +137,6 @@ export function createSessionService({ repo, clock, config }) {
           language: `Expected one of: ${LANGUAGES.map((l) => l.id).join(', ')}`,
         });
       }
-      const cases = normalizeTestCases(input?.testCases);
-      if (!cases.ok) throw badRequest(cases.error, { testCases: cases.error });
       if (typeof submissionId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(submissionId)) {
         throw badRequest('submissionId (8-64 url-safe chars) is required for idempotency');
       }
@@ -149,16 +149,7 @@ export function createSessionService({ repo, clock, config }) {
 
       const now = clock.now();
       const timing = classifySubmission({ expiresAt: session.expiresAt, graceMs, submittedAt: now });
-      const won = repo.finalizeSubmission({
-        id: session.id,
-        submittedAt: now,
-        submissionId,
-        reason,
-        timing,
-        code,
-        language,
-        testCases: JSON.stringify(cases.testCases),
-      });
+      const won = repo.finalizeSubmission({ id: session.id, submittedAt: now, submissionId, reason, timing, code, language });
       if (!won) {
         // Lost a race with a concurrent request: re-read and apply the same rules.
         const fresh = repo.findById(session.id);
@@ -185,7 +176,6 @@ export function createSessionService({ repo, clock, config }) {
           submissionTiming: s.submissionTiming,
           language: submittedLanguage(s),
           currentLanguage: submittedLanguage(s) ?? analysis.lastSelectedLanguage ?? DEFAULT_LANGUAGE,
-          testCaseCount: s.testCases.length,
           score: analysis.integrityScore,
           flaggedEventCount: analysis.flaggedEventCount,
           flags: analysis.flags.map(({ code, severity }) => ({ code, severity })),
@@ -211,10 +201,11 @@ export function createSessionService({ repo, clock, config }) {
         submissionReason: s.submissionReason,
         submissionTiming: s.submissionTiming,
         question: { id: QUESTION.id, title: QUESTION.title },
+        // All of the problem's test cases (sample and hidden), for the reviewer to check the code against.
+        problemTestCases: QUESTION.testCases,
         code: s.code,
         language: submittedLanguage(s),
         currentLanguage: submittedLanguage(s) ?? analysis.lastSelectedLanguage ?? DEFAULT_LANGUAGE,
-        testCases: s.testCases,
         score: analysis.integrityScore,
         flaggedEventCount: analysis.flaggedEventCount,
         flags: analysis.flags,
@@ -234,7 +225,6 @@ function submissionView(s) {
     submissionReason: s.submissionReason,
     submissionTiming: s.submissionTiming,
     language: submittedLanguage(s),
-    testCaseCount: s.testCases.length,
     late: s.submissionTiming === SUBMISSION_TIMING.LATE,
   };
 }

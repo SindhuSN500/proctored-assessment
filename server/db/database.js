@@ -36,13 +36,8 @@ const MIGRATIONS = [
  * Additive column migrations, applied to new and existing databases alike.
  * `language` arrived with multi-language support; rows written before it stay
  * NULL and are read as the legacy language (see shared/languages.js).
- * `test_cases` arrived with candidate test cases; NULL reads as "none".
  */
-const COLUMN_MIGRATIONS = [
-  { table: 'sessions', column: 'language', definition: 'TEXT' },
-  // JSON array of { input, expectedOutput } written by the candidate (see shared/testCases.js).
-  { table: 'sessions', column: 'test_cases', definition: 'TEXT' },
-];
+const COLUMN_MIGRATIONS = [{ table: 'sessions', column: 'language', definition: 'TEXT' }];
 
 function ensureColumns(db) {
   for (const { table, column, definition } of COLUMN_MIGRATIONS) {

@@ -9,7 +9,7 @@ import { createSessionRepository } from '../../server/db/sessionRepository.js';
 const dirs = [];
 afterEach(() => dirs.splice(0).forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 
-describe('database migration: language and test_cases columns', () => {
+describe('database migration: language column', () => {
   it('adds the column to a database created before multi-language support, keeping old rows', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-mig-'));
     dirs.push(dir);
@@ -28,9 +28,8 @@ describe('database migration: language and test_cases columns', () => {
     const db = openDatabase(file);
     const columns = db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
     expect(columns).toContain('language');
-    expect(columns).toContain('test_cases');
     const s = createSessionRepository(db).findById('s1');
-    expect(s).toMatchObject({ code: 'x', language: null, testCases: [] });
+    expect(s).toMatchObject({ code: 'x', language: null });
     db.close();
 
     // Opening again must not try to add the column twice.

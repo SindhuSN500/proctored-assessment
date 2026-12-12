@@ -35,9 +35,8 @@ describe('submitter (UC-04 / UC-05)', () => {
     const store = memoryStore();
     const submitFn = vi.fn(async () => ({ data: {} }));
     const s = createSubmitter({ submitFn, store, storageKey: 'k' });
-    const testCases = [{ input: '1', expectedOutput: '2' }];
-    await s.submit({ code: 'print(1)', language: 'python', testCases, reason: 'auto' });
-    expect(submitFn.mock.calls[0][0]).toMatchObject({ code: 'print(1)', language: 'python', testCases, reason: 'auto' });
+    await s.submit({ code: 'print(1)', language: 'python', reason: 'auto' });
+    expect(submitFn.mock.calls[0][0]).toMatchObject({ code: 'print(1)', language: 'python', reason: 'auto' });
   });
 
   it('a retried auto-submit after a refresh resends the original language, not the current one', async () => {

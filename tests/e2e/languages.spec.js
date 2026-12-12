@@ -84,33 +84,3 @@ test('editor auto-indents with the language indent and keeps fast typing in orde
   await page.keyboard.type('return x'); // typed immediately after Enter (BUG-08)
   await expect(editor(page)).toHaveValue('def f(x):\n    return x');
 });
-
-test('candidate adds test cases before submitting; they survive a language switch and reach the reviewer', async ({ page, request, baseURL }) => {
-  await startAssessment(page, { name: 'Tester Tara', email: 'tara@example.com' });
-  await expect(page.getByTestId('no-testcases')).toBeVisible();
-
-  await page.getByTestId('add-testcase').click();
-  await page.getByLabel('Test case 1 input').fill('4\n2 7 11 15\n9');
-  await page.getByLabel('Test case 1 expected output').fill('0 1');
-  await page.getByTestId('add-testcase').click();
-  await page.getByLabel('Test case 2 input').fill('2\n-3 3\n0');
-  await page.getByLabel('Test case 2 expected output').fill('0 1');
-  await page.getByTestId('add-testcase').click(); // a third row left blank is not submitted
-
-  await select(page).selectOption('python');
-  await expect(page.getByTestId('testcase')).toHaveCount(3);
-  await page.reload();
-  await expect(page.getByLabel('Test case 2 input')).toHaveValue('2\n-3 3\n0');
-  await expect(page.getByTestId('counters')).toContainText('Pastes: 0'); // not editor activity
-
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('done')).toBeVisible();
-
-  const { sessions } = await apiGet(request, baseURL, '/api/reviewer/sessions');
-  const s = sessions.find((x) => x.email === 'tara@example.com');
-  expect(s.testCaseCount).toBe(2);
-
-  await openReviewer(page, `/reviewer/sessions/${s.id}`);
-  await expect(page.getByTestId('reviewer-testcase')).toHaveCount(2);
-  await expect(page.getByTestId('reviewer-testcases')).toContainText('2 7 11 15');
-});

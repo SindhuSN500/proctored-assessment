@@ -142,16 +142,10 @@ button.primary { background: var(--brand); color: var(--brand-ink); border-color
 .sample-io pre { margin: 0.2rem 0 0; padding: 0.5rem 0.6rem; background: #f6f8fa; border: 1px solid var(--line); border-radius: 6px; font: 12.5px/1.45 var(--mono); }
 .lang-badge { display: inline-block; font-size: 0.78rem; font-weight: 700; border-radius: 6px; padding: 0.15rem 0.55rem; background: #eef2ff; color: #3730a3; }
 
-/* Candidate test cases */
-.testcases { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 0.9rem; }
-.testcases h3 { margin: 0 0 0.2rem; font-size: 0.95rem; }
-.testcases p { margin: 0 0 0.5rem; }
-.testcase { display: grid; grid-template-columns: 2rem 1fr 1fr auto; gap: 0.6rem; align-items: start; margin-top: 0.6rem; }
-.testcase label { display: block; margin: 0; font-weight: 400; }
-.testcase textarea { display: block; width: 100%; margin-top: 0.2rem; font: 12.5px/1.45 var(--mono); padding: 0.45rem 0.55rem; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
-.testcase-no { font: 600 0.8rem var(--mono); color: var(--muted); padding-top: 1.5rem; }
-.link-btn { border: 0; background: none; color: var(--bad); padding: 1.4rem 0 0; font-size: 0.85rem; }
+/* Problem test cases (reviewer) */
 .tc-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .tc-table th { text-align: left; font-size: 0.75rem; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); padding: 0.4rem; }
-.tc-table td { border-bottom: 1px solid var(--line); padding: 0.4rem; vertical-align: top; }
+.tc-table td { border-bottom: 1px solid var(--line); padding: 0.45rem 0.4rem; vertical-align: top; }
 .tc-table pre { margin: 0; font: 12.5px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.vis-sample { background: #e7f6ef; color: var(--ok); }
+.vis-hidden { background: #f2f4f7; color: #475467; }

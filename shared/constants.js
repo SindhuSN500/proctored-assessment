@@ -59,8 +59,20 @@ export const QUESTION = Object.freeze({
   ],
   outputFormat: 'Print `i` and `j` separated by a single space.',
   constraints: ['2 ≤ n ≤ 10^5', '-10^9 ≤ nums[k] ≤ 10^9', '-10^9 ≤ target ≤ 10^9', 'Exactly one valid answer exists.'],
-  samples: [
-    { input: '4\n2 7 11 15\n9', output: '0 1', explanation: 'nums[0] + nums[1] = 2 + 7 = 9' },
-    { input: '3\n3 2 4\n6', output: '1 2', explanation: 'nums[1] + nums[2] = 2 + 4 = 6' },
+  // Test cases belong to the problem, not the candidate. "sample" cases are
+  // shown in the statement; "hidden" cases are never sent to the candidate and
+  // are shown only to reviewers, to check the submitted code against. The app
+  // does not run code, so reviewers check them by reading the solution.
+  testCases: [
+    { id: 'sample-1', visibility: 'sample', input: '4\n2 7 11 15\n9', output: '0 1', checks: 'nums[0] + nums[1] = 2 + 7 = 9' },
+    { id: 'sample-2', visibility: 'sample', input: '3\n3 2 4\n6', output: '1 2', checks: 'nums[1] + nums[2] = 2 + 4 = 6 (3 + 3 would reuse index 0)' },
+    { id: 'hidden-duplicates', visibility: 'hidden', input: '2\n3 3\n6', output: '0 1', checks: 'Equal values: two different indices with the same number' },
+    { id: 'hidden-negatives', visibility: 'hidden', input: '4\n-1 -2 -3 -5\n-8', output: '2 3', checks: 'All numbers negative' },
+    { id: 'hidden-zeros', visibility: 'hidden', input: '4\n0 4 3 0\n0', output: '0 3', checks: 'Target 0 with two zeros far apart' },
+    { id: 'hidden-extremes', visibility: 'hidden', input: '5\n1000000000 1 2 3 -1000000000\n0', output: '0 4', checks: 'Values at the ±10^9 limits; pair spans the whole array' },
+    { id: 'hidden-last-pair', visibility: 'hidden', input: '5\n2 5 5 11 30\n41', output: '3 4', checks: 'Answer is the last two elements' },
   ],
 });
+
+/** Test cases the candidate may see (shown as samples in the statement). */
+export const sampleTestCases = (question = QUESTION) => question.testCases.filter((t) => t.visibility === 'sample');
