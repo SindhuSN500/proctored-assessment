@@ -131,6 +131,6 @@ Event types: `integrity_blur`, `integrity_focus`, `clipboard_paste` (`length`, `
 
 This project was built with **Claude (Anthropic)** in a single chat session, as permitted by the assignment's AI policy. The chat link is shared with the submission.
 
-- **How it was used:** Claude drafted the architecture, server and client code, all three test suites, the walkthrough screenshot script, and this documentation from the assignment brief. It also ran the tests and the browser flows in a sandbox and fixed the bugs listed in [docs/BUG_LOG.md](docs/BUG_LOG.md).
-- **What I did:** <!-- TODO (candidate): describe your own part honestly, e.g. what you reviewed line by line, what you changed, what you re-ran locally, and any decisions you made differently. -->
+- **How it was used:** I drafted the architecture, server and client code, all three test suites, the walkthrough screenshot script, and this documentation from the assignment brief. It also ran the tests and the browser flows in a sandbox and fixed the bugs listed in [docs/BUG_LOG.md](docs/BUG_LOG.md).
+ **What I did:** I set up the Git repository under my own account and pushed it to GitHub. I applied the Windows compatibility changes to `package.json`, `server/index.js` and `playwright.config.js` (with Claude's guidance) after finding that the original scripts used Unix-only syntax. I reviewed the README, test matrix and bug log. 
 - **Ownership:** I have read the code and can explain every module, the timing and idempotency design, and the tests.
