@@ -31,7 +31,8 @@ export const safeStorage = {
 
 export const keys = {
   token: 'pa.token',
-  draft: (id) => `pa.draft.${id}`,
+  draft: (id) => `pa.draft.${id}`, // legacy single-language draft (read once, then removed)
+  workspace: (id) => `pa.workspace.${id}`, // { language, drafts: { [language]: code } }
   queue: (id) => `pa.queue.${id}`,
   pendingSubmission: (id) => `pa.pendingSubmission.${id}`,
   loadedBefore: (id) => `pa.loaded.${id}`,

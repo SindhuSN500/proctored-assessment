@@ -1,5 +1,6 @@
 import { EVENT_TYPES, FLAG_THRESHOLDS } from '../../../shared/constants.js';
 import ErrorBoundary from './ErrorBoundary.jsx';
+import { languageLabel } from '../../../shared/languages.js';
 
 const fmtOffset = (ms) => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -20,6 +21,8 @@ function describe(e) {
     }
     case EVENT_TYPES.SNAPSHOT:
       return { icon: '📷', label: `Snapshot (${e.data?.source ?? 'unknown'})`, tone: 'neutral', image: e.data?.image };
+    case EVENT_TYPES.LANGUAGE:
+      return { icon: '⇄', label: `Switched language: ${languageLabel(e.data?.from)} → ${languageLabel(e.data?.to)}`, tone: 'neutral' };
     case EVENT_TYPES.RESUMED:
       return { icon: '⟳', label: 'Page reloaded / session resumed', tone: 'warn' };
     default:

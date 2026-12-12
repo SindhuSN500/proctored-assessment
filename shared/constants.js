@@ -12,6 +12,7 @@ export const EVENT_TYPES = Object.freeze({
   PASTE: 'clipboard_paste',
   SNAPSHOT: 'snapshot_capture',
   RESUMED: 'session_resumed',
+  LANGUAGE: 'language_change',
 });
 export const KNOWN_EVENT_TYPES = new Set(Object.values(EVENT_TYPES));
 
@@ -43,13 +44,23 @@ export const LIMITS = Object.freeze({
   SNAPSHOT_MAX_CHARS: 80_000, // ~60 KB JPEG as a data URL
 });
 
+// The problem is language-independent: candidates read stdin and write stdout
+// in whichever supported language they pick (see shared/languages.js).
 export const QUESTION = Object.freeze({
   id: 'q-two-sum',
   title: 'Two Sum (indices)',
-  language: 'javascript',
-  prompt:
-    'Write a function `twoSum(nums, target)` that returns the indices `[i, j]` (i < j) of the two numbers in `nums` that add up to `target`. ' +
-    'Assume exactly one solution exists and you may not use the same element twice. Aim for better than O(n²) time.\n\n' +
-    'Example: twoSum([2, 7, 11, 15], 9) → [0, 1]',
-  starterCode: 'function twoSum(nums, target) {\n  // your code here\n}\n',
+  statement:
+    'Given an array of integers `nums` and an integer `target`, find the indices `i` and `j` (i < j) of the two numbers that add up to `target`. ' +
+    'Exactly one valid pair exists, and the same element may not be used twice. Aim for better than O(n²) time.',
+  inputFormat: [
+    'Line 1: an integer `n`, the number of elements.',
+    'Line 2: `n` space-separated integers, the elements of `nums`.',
+    'Line 3: an integer `target`.',
+  ],
+  outputFormat: 'Print `i` and `j` separated by a single space.',
+  constraints: ['2 ≤ n ≤ 10^5', '-10^9 ≤ nums[k] ≤ 10^9', '-10^9 ≤ target ≤ 10^9', 'Exactly one valid answer exists.'],
+  samples: [
+    { input: '4\n2 7 11 15\n9', output: '0 1', explanation: 'nums[0] + nums[1] = 2 + 7 = 9' },
+    { input: '3\n3 2 4\n6', output: '1 2', explanation: 'nums[1] + nums[2] = 2 + 4 = 6' },
+  ],
 });

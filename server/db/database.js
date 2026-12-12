@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -32,12 +32,51 @@ const MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, client_ts)`,
 ];
 
-/** Opens (or creates) the SQLite database. Use ':memory:' for tests. */
+/**
+ * Additive column migrations, applied to new and existing databases alike.
+ * `language` arrived with multi-language support; rows written before it stay
+ * NULL and are read as the legacy language (see shared/languages.js).
+ * `test_cases` arrived with candidate test cases; NULL reads as "none".
+ */
+const COLUMN_MIGRATIONS = [
+  { table: 'sessions', column: 'language', definition: 'TEXT' },
+  // JSON array of { input, expectedOutput } written by the candidate (see shared/testCases.js).
+  { table: 'sessions', column: 'test_cases', definition: 'TEXT' },
+];
+
+function ensureColumns(db) {
+  for (const { table, column, definition } of COLUMN_MIGRATIONS) {
+    const exists = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+    if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+/** Runs fn inside a transaction: commits on success, rolls back on any error. */
+export function transaction(db, fn) {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+/**
+ * Opens (or creates) the SQLite database with Node's built-in driver
+ * (node:sqlite, Node 22.13+), so there is no native module to compile.
+ * Use ':memory:' for tests.
+ */
 export function openDatabase(file = ':memory:') {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
-  const db = new Database(file);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  db.transaction(() => MIGRATIONS.forEach((sql) => db.exec(sql)))();
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode = WAL');
+  db.exec('PRAGMA foreign_keys = ON');
+  transaction(db, () => {
+    MIGRATIONS.forEach((sql) => db.exec(sql));
+    ensureColumns(db);
+  });
   return db;
-}
+}

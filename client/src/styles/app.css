@@ -77,7 +77,6 @@ button.primary { background: var(--brand); color: var(--brand-ink); border-color
 .editor { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; height: 420px; background: #0f172a; }
 .editor.locked { opacity: 0.75; }
 .editor .gutter, .codeview .gutter { margin: 0; padding: 0.75rem 0.5rem; text-align: right; color: #64748b; background: #0b1222; font: 13px/1.5 var(--mono); user-select: none; overflow: hidden; min-width: 2.5rem; }
-.editor textarea { flex: 1; border: 0; resize: none; outline: none; padding: 0.75rem; background: transparent; color: #e2e8f0; font: 13px/1.5 var(--mono); tab-size: 2; white-space: pre; }
 .actions { display: flex; justify-content: space-between; align-items: center; margin-top: 0.75rem; gap: 1rem; }
 
 /* Reviewer */
@@ -112,3 +111,47 @@ button.primary { background: var(--brand); color: var(--brand-ink); border-color
 .tl-thumb { width: 64px; height: 48px; object-fit: cover; border-radius: 4px; }
 .fallback { color: var(--muted); }
 .prompt code { font-family: var(--mono); background: #f2f4f7; padding: 0.05rem 0.3rem; border-radius: 4px; font-size: 0.9em; }
+
+/* Multi-language editor: highlighted layer under a transparent textarea */
+.editor-toolbar { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; font-weight: 600; font-size: 0.9rem; }
+.editor-toolbar select { font: inherit; font-weight: 500; padding: 0.35rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; min-width: 150px; }
+.editor-toolbar select:disabled { opacity: 0.6; cursor: not-allowed; }
+.code-area { position: relative; flex: 1; overflow: hidden; }
+.code-area .code-layer, .code-area textarea {
+  position: absolute; inset: 0; margin: 0; padding: 0.75rem; border: 0;
+  font: 13px/1.5 var(--mono); tab-size: 4; white-space: pre; overflow: auto;
+}
+.code-area .code-layer { color: #e2e8f0; pointer-events: none; overflow: hidden; }
+.code-area textarea { color: transparent; caret-color: #f8fafc; background: transparent; resize: none; outline: none; z-index: 1; }
+.code-area textarea::selection { background: rgba(96, 165, 250, 0.35); color: transparent; }
+/* Dark token colours for the editor (the reviewer keeps the light GitHub theme) */
+.editor .hljs-keyword, .editor .hljs-built_in, .editor .hljs-meta .hljs-keyword { color: #c792ea; }
+.editor .hljs-type, .editor .hljs-title.class_ { color: #ffcb6b; }
+.editor .hljs-title, .editor .hljs-title.function_ { color: #82aaff; }
+.editor .hljs-string, .editor .hljs-meta .hljs-string { color: #c3e88d; }
+.editor .hljs-number, .editor .hljs-literal { color: #f78c6c; }
+.editor .hljs-comment { color: #7f8ea3; font-style: italic; }
+.editor .hljs-meta { color: #89ddff; }
+.editor .hljs-params, .editor .hljs-variable { color: #e2e8f0; }
+
+/* Problem statement sections */
+.question h3 { font-size: 0.9rem; margin: 1rem 0 0.35rem; }
+.spec { margin: 0; padding-left: 1.2rem; line-height: 1.6; }
+.spec code { font-family: var(--mono); background: #f2f4f7; padding: 0.05rem 0.3rem; border-radius: 4px; font-size: 0.9em; }
+.sample-io { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.sample-io pre { margin: 0.2rem 0 0; padding: 0.5rem 0.6rem; background: #f6f8fa; border: 1px solid var(--line); border-radius: 6px; font: 12.5px/1.45 var(--mono); }
+.lang-badge { display: inline-block; font-size: 0.78rem; font-weight: 700; border-radius: 6px; padding: 0.15rem 0.55rem; background: #eef2ff; color: #3730a3; }
+
+/* Candidate test cases */
+.testcases { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 0.9rem; }
+.testcases h3 { margin: 0 0 0.2rem; font-size: 0.95rem; }
+.testcases p { margin: 0 0 0.5rem; }
+.testcase { display: grid; grid-template-columns: 2rem 1fr 1fr auto; gap: 0.6rem; align-items: start; margin-top: 0.6rem; }
+.testcase label { display: block; margin: 0; font-weight: 400; }
+.testcase textarea { display: block; width: 100%; margin-top: 0.2rem; font: 12.5px/1.45 var(--mono); padding: 0.45rem 0.55rem; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+.testcase-no { font: 600 0.8rem var(--mono); color: var(--muted); padding-top: 1.5rem; }
+.link-btn { border: 0; background: none; color: var(--bad); padding: 1.4rem 0 0; font-size: 0.85rem; }
+.tc-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.tc-table th { text-align: left; font-size: 0.75rem; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); padding: 0.4rem; }
+.tc-table td { border-bottom: 1px solid var(--line); padding: 0.4rem; vertical-align: top; }
+.tc-table pre { margin: 0; font: 12.5px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }

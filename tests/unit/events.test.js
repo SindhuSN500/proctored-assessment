@@ -56,6 +56,20 @@ describe('validateEvent', () => {
     expect(validateEvent({ ...base, type: EVENT_TYPES.SNAPSHOT, data: { image } }).error).toMatch(/too large/);
   });
 
+  it('accepts a language switch between two supported languages', () => {
+    const r = validateEvent({ ...base, type: EVENT_TYPES.LANGUAGE, data: { from: 'java', to: 'python', extra: 1 } });
+    expect(r).toEqual({ ok: true, event: { ...base, type: EVENT_TYPES.LANGUAGE, data: { from: 'java', to: 'python' } } });
+  });
+
+  it.each([
+    ['unsupported target', { from: 'java', to: 'ruby' }],
+    ['missing source', { to: 'python' }],
+    ['no-op switch', { from: 'c', to: 'c' }],
+    ['label instead of id', { from: 'Java', to: 'C#' }],
+  ])('rejects a language switch with %s', (_n, data) => {
+    expect(validateEvent({ ...base, type: EVENT_TYPES.LANGUAGE, data }).ok).toBe(false);
+  });
+
   it('accepts a snapshot and coerces unknown sources to synthetic', () => {
     const r = validateEvent({ ...base, type: EVENT_TYPES.SNAPSHOT, data: { image: tinyJpeg, source: 'hacked' } });
     expect(r.event.data).toEqual({ image: tinyJpeg, source: 'synthetic' });

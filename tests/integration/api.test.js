@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../server/app.js';
 import { openDatabase } from '../../server/db/database.js';
 import { EVENT_TYPES } from '../../shared/constants.js';
+import { LANGUAGES } from '../../shared/languages.js';
 
 const T0 = 1_750_000_000_000;
 const MIN = 60_000;
@@ -21,7 +22,9 @@ beforeEach(() => {
 
 const start = (body = candidate) => request(app).post('/api/sessions/start').send(body);
 const events = (token, list) => request(app).post('/api/sessions/events').set('Authorization', `Bearer ${token}`).send({ events: list });
-const submit = (token, body) => request(app).post('/api/sessions/submit').set('Authorization', `Bearer ${token}`).send(body);
+// Existing cases submit Java unless they say otherwise; `submitRaw` sends the body untouched.
+const submitRaw = (token, body) => request(app).post('/api/sessions/submit').set('Authorization', `Bearer ${token}`).send(body);
+const submit = (token, body) => submitRaw(token, { language: 'java', ...body });
 const reviewer = (path) => request(app).get(`/api/reviewer${path}`).set('x-reviewer-key', KEY);
 let seq = 0;
 const ev = (type, offsetMs, data) => ({ id: `evt-test-${String(++seq).padStart(4, '0')}`, type, ts: T0 + offsetMs, ...(data && { data }) });
@@ -37,7 +40,9 @@ describe('UC-01 session initialization', () => {
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ status: 'in_progress', startedAt: T0, expiresAt: T0 + 15 * MIN, serverNow: T0, name: 'Ana Ruiz' });
     expect(res.body.token).toMatch(/^[A-Za-z0-9_-]{40,}$/);
-    expect(res.body.question.prompt).toBeTruthy();
+    expect(res.body.question.statement).toBeTruthy();
+    expect(res.body.question.defaultLanguage).toBe('java');
+    expect(res.body.question.languages.map((l) => l.id)).toEqual(['java', 'python', 'c', 'cpp', 'javascript', 'csharp']);
   });
 
   it('stores only a hash of the token', async () => {
@@ -294,6 +299,150 @@ describe('UC-06 reviewer views', () => {
     const res = await request(app).get('/api/nope');
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('not_found');
+  });
+});
+
+describe('multi-language submissions', () => {
+  it.each(LANGUAGES.map((l) => l.id))('stores and returns the %s submission', async (language) => {
+    const { token, sessionId } = await startedSession({ ...candidate, email: `${language}@example.com` });
+    const code = `// solution in ${language}`;
+    const res = await submit(token, { code, language, submissionId: `sub-lang-${language}` });
+    expect(res.status).toBe(201);
+    expect(res.body.language).toBe(language);
+    const detail = (await reviewer(`/sessions/${sessionId}`)).body;
+    expect(detail).toMatchObject({ language, code });
+    const row = (await reviewer('/sessions')).body.sessions.find((x) => x.id === sessionId);
+    expect(row.language).toBe(language);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['unsupported', 'ruby'],
+    ['wrong case', 'Java'],
+    ['display label instead of id', 'C++'],
+    ['non-string', 7],
+  ])('rejects a %s language with 400 and keeps the session open', async (_n, language) => {
+    const { token, sessionId } = await startedSession();
+    const res = await submitRaw(token, { code: 'x', language, submissionId: 'sub-badlang-01' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details).toHaveProperty('language');
+    expect((await reviewer(`/sessions/${sessionId}`)).body.status).toBe('in_progress');
+    // A valid retry still works afterwards.
+    expect((await submit(token, { code: 'x', language: 'python', submissionId: 'sub-badlang-02' })).status).toBe(201);
+  });
+
+  it('auto-submission at expiry keeps the selected language and code', async () => {
+    const { token, sessionId } = await startedSession();
+    clock.advance(15 * MIN + 5_000);
+    const res = await submit(token, { code: 'int main() { return 0; }', language: 'cpp', reason: 'auto', submissionId: 'sub-auto-cpp-1' });
+    expect(res.body).toMatchObject({ submissionReason: 'auto', submissionTiming: 'within_grace', language: 'cpp' });
+    expect((await reviewer(`/sessions/${sessionId}`)).body).toMatchObject({ language: 'cpp', code: 'int main() { return 0; }' });
+  });
+
+  it('an idempotent replay returns the language of the first submission', async () => {
+    const { token } = await startedSession();
+    await submit(token, { code: 'print(1)', language: 'python', submissionId: 'sub-replay-py1' });
+    const replay = await submit(token, { code: 'print(1)', language: 'python', submissionId: 'sub-replay-py1' });
+    expect(replay.status).toBe(200);
+    expect(replay.body.language).toBe('python');
+    const other = await submit(token, { code: 'class A {}', language: 'java', submissionId: 'sub-replay-jv2' });
+    expect(other.status).toBe(409);
+    expect(other.body.error.details.language).toBe('python');
+  });
+
+  it('records language switches as telemetry without flagging them or touching the clock', async () => {
+    const { token, sessionId, expiresAt } = await startedSession();
+    const res = await events(token, [
+      ev(EVENT_TYPES.LANGUAGE, 1000, { from: 'java', to: 'python' }),
+      ev(EVENT_TYPES.LANGUAGE, 2000, { from: 'python', to: 'csharp' }),
+      ev(EVENT_TYPES.LANGUAGE, 3000, { from: 'java', to: 'kotlin' }),
+      ev(EVENT_TYPES.LANGUAGE, 4000, { from: 'java', to: 'java' }),
+    ]);
+    expect(res.body.accepted).toBe(2);
+    expect(res.body.rejected.map((r) => r.index)).toEqual([2, 3]);
+
+    const detail = (await reviewer(`/sessions/${sessionId}`)).body;
+    expect(detail.expiresAt).toBe(expiresAt);
+    expect(detail.flags).toEqual([]);
+    expect(detail.stats.languageSwitches).toBe(2);
+    expect(detail.language).toBeNull(); // nothing submitted yet
+    expect(detail.currentLanguage).toBe('csharp');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n).toBe(1);
+  });
+
+  it('defaults the current language to Java before any switch', async () => {
+    const { sessionId } = await startedSession();
+    const row = (await reviewer('/sessions')).body.sessions.find((x) => x.id === sessionId);
+    expect(row).toMatchObject({ language: null, currentLanguage: 'java' });
+  });
+
+  it('reads pre-migration submissions (NULL language) as JavaScript', async () => {
+    const { token, sessionId } = await startedSession();
+    await submit(token, { code: 'function twoSum() {}', submissionId: 'sub-legacy-01' });
+    db.prepare('UPDATE sessions SET language = NULL WHERE id = ?').run(sessionId);
+    expect((await reviewer(`/sessions/${sessionId}`)).body.language).toBe('javascript');
+  });
+});
+
+describe('candidate test cases', () => {
+  const cases = [
+    { input: '4\n2 7 11 15\n9', expectedOutput: '0 1' },
+    { input: '2\n-3 3\n0', expectedOutput: '0 1' },
+  ];
+
+  it('stores the candidate test cases with the submission and shows them to reviewers', async () => {
+    const { token, sessionId } = await startedSession();
+    const res = await submit(token, { code: 'x', language: 'python', testCases: cases, submissionId: 'sub-tc-000001' });
+    expect(res.status).toBe(201);
+    expect(res.body.testCaseCount).toBe(2);
+    expect((await reviewer(`/sessions/${sessionId}`)).body.testCases).toEqual(cases);
+    const row = (await reviewer('/sessions')).body.sessions.find((x) => x.id === sessionId);
+    expect(row.testCaseCount).toBe(2);
+  });
+
+  it('auto-submission keeps the test cases', async () => {
+    const { token, sessionId } = await startedSession();
+    clock.advance(15 * MIN + 1000);
+    await submit(token, { code: 'x', testCases: cases, reason: 'auto', submissionId: 'sub-tc-auto-01' });
+    expect((await reviewer(`/sessions/${sessionId}`)).body).toMatchObject({ submissionReason: 'auto', testCases: cases });
+  });
+
+  it('test cases are optional', async () => {
+    const { token, sessionId } = await startedSession();
+    expect((await submit(token, { code: 'x', submissionId: 'sub-tc-none-1' })).status).toBe(201);
+    expect((await reviewer(`/sessions/${sessionId}`)).body.testCases).toEqual([]);
+  });
+
+  it('strips unknown fields and blank rows', async () => {
+    const { token, sessionId } = await startedSession();
+    await submit(token, {
+      code: 'x',
+      testCases: [{ input: '1', expectedOutput: '2', passed: true, score: 100 }, { input: '', expectedOutput: ' ' }],
+      submissionId: 'sub-tc-strip-1',
+    });
+    expect((await reviewer(`/sessions/${sessionId}`)).body.testCases).toEqual([{ input: '1', expectedOutput: '2' }]);
+  });
+
+  it.each([
+    ['too many', Array.from({ length: 11 }, () => ({ input: 'x', expectedOutput: 'y' }))],
+    ['not an array', 'x'],
+    ['non-text fields', [{ input: { a: 1 }, expectedOutput: '' }]],
+    ['an over-long field', [{ input: 'x'.repeat(2001), expectedOutput: '' }]],
+  ])('rejects %s with 400 and keeps the session open', async (_n, testCases) => {
+    const { token, sessionId } = await startedSession();
+    const res = await submit(token, { code: 'x', testCases, submissionId: 'sub-tc-bad-001' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details).toHaveProperty('testCases');
+    expect((await reviewer(`/sessions/${sessionId}`)).body.status).toBe('in_progress');
+  });
+
+  it('reads a corrupt stored value as no test cases instead of failing', async () => {
+    const { token, sessionId } = await startedSession();
+    await submit(token, { code: 'x', testCases: cases, submissionId: 'sub-tc-corrupt' });
+    db.prepare('UPDATE sessions SET test_cases = ? WHERE id = ?').run('{not json', sessionId);
+    const res = await reviewer(`/sessions/${sessionId}`);
+    expect(res.status).toBe(200);
+    expect(res.body.testCases).toEqual([]);
   });
 });
 

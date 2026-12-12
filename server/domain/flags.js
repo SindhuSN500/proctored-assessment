@@ -45,6 +45,10 @@ export function aggregateFlags({ session, events, nowMs }) {
   const snapshots = valid.filter((e) => e.type === EVENT_TYPES.SNAPSHOT);
   const largePastes = pastes.filter((e) => (e.data?.length ?? 0) > FLAG_THRESHOLDS.LARGE_PASTE_CHARS);
   const corrupt = events.filter((e) => e.corrupt);
+  // Switching language is normal and never flagged; it is reported for context only.
+  const languageSwitches = valid
+    .filter((e) => e.type === EVENT_TYPES.LANGUAGE)
+    .sort((a, b) => eventTime(a) - eventTime(b));
 
   const sessionEnd = session.submittedAt ?? Math.min(nowMs, session.expiresAt);
   const intervals = buildAwayIntervals(valid);
@@ -105,7 +109,10 @@ export function aggregateFlags({ session, events, nowMs }) {
       expectedSnapshots,
       awayMs,
       corruptEvents: corrupt.length,
+      languageSwitches: languageSwitches.length,
     },
+    /** Language the candidate last switched to, for sessions that are not submitted yet. */
+    lastSelectedLanguage: languageSwitches.at(-1)?.data?.to ?? null,
     awayIntervals: intervals,
   };
 }

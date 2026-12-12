@@ -25,6 +25,7 @@ test('happy path: start → focus switch → paste → submit → reviewer audit
   await startAssessment(page, { name: 'Priya Sharma', email: 'priya@example.com' });
   await expect(page.getByTestId('timer')).toHaveText(/^1[45]:\d\d$/);
 
+  await page.getByTestId('language-select').selectOption('javascript');
   await switchAway(page);
   await pasteIntoEditor(page, 'x'.repeat(150));
   await page.getByTestId('code-editor').fill(SOLUTION);
@@ -44,6 +45,7 @@ test('happy path: start → focus switch → paste → submit → reviewer audit
 
   await expect(page).toHaveURL(/\/reviewer\/sessions\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId('submitted-code')).toContainText('seen.set(nums[i], i)');
+  await expect(page.getByTestId('code-language')).toHaveText('JavaScript');
   await expect(page.getByTestId('stat-tab-switches')).toHaveText('1');
   await expect(page.getByTestId('timeline-integrity_blur')).toHaveCount(1);
   await expect(page.getByTestId('timeline-integrity_focus')).toHaveCount(1);

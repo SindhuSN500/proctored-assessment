@@ -1,4 +1,5 @@
 import { EVENT_TYPES, KNOWN_EVENT_TYPES, LIMITS } from '../../shared/constants.js';
+import { isSupportedLanguage } from '../../shared/languages.js';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -46,6 +47,12 @@ function sanitizeData(type, data) {
     }
     case EVENT_TYPES.RESUMED:
       return { data: {} };
+    case EVENT_TYPES.LANGUAGE: {
+      if (!isSupportedLanguage(data.from) || !isSupportedLanguage(data.to) || data.from === data.to) {
+        return { error: 'language_change needs two different supported languages in from/to' };
+      }
+      return { data: { from: data.from, to: data.to } };
+    }
     default:
       return { error: 'unsupported type' };
   }

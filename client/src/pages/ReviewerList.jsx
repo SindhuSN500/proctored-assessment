@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { FlagChip, scoreClass, StatusTag } from '../components/StatusTag.jsx';
 import { ReviewerKeyForm, useReviewerKey } from '../components/ReviewerGate.jsx';
 import { api } from '../lib/api.js';
+import { languageLabel } from '../../../shared/languages.js';
 
 const FILTERS = ['all', 'in_progress', 'submitted', 'expired'];
 
@@ -60,6 +61,7 @@ export default function ReviewerList() {
             <tr>
               <th>Candidate</th>
               <th>Status</th>
+              <th>Language</th>
               <th>Started</th>
               <th title="Integrity score, 100 = no concerns">Score</th>
               <th title="Tab switches + large pastes + unreadable events">Flagged events</th>
@@ -74,6 +76,9 @@ export default function ReviewerList() {
                   <div className="muted small">{s.email}</div>
                 </td>
                 <td><StatusTag status={s.status} /></td>
+                <td data-testid="roster-language">
+                  {s.language ? languageLabel(s.language) : <span className="muted">{languageLabel(s.currentLanguage)} (selected)</span>}
+                </td>
                 <td className="small">{new Date(s.startedAt).toLocaleString()}</td>
                 <td><span className={`score ${scoreClass(s.score)}`}>{s.score}</span></td>
                 <td className={s.flaggedEventCount ? 'strong' : 'muted'}>{s.flaggedEventCount}</td>

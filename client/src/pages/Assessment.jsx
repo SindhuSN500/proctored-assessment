@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EVENT_TYPES, SNAPSHOT_INTERVAL_MS } from '../../../shared/constants.js';
 import { formatClock } from '../../../shared/timing.js';
+import { LANGUAGES } from '../../../shared/languages.js';
 import CodeEditor from '../components/CodeEditor.jsx';
+import TestCasesPanel from '../components/TestCasesPanel.jsx';
 import { useCountdown } from '../hooks/useCountdown.js';
 import { api } from '../lib/api.js';
 import { attachFocusListeners, createFocusTracker } from '../lib/focusTracker.js';
@@ -11,10 +13,13 @@ import { captureFrame, openWebcam } from '../lib/snapshot.js';
 import { keys, safeStorage } from '../lib/storage.js';
 import { createSubmitter, SUBMIT_STATE } from '../lib/submitter.js';
 import { TelemetryQueue } from '../lib/telemetryQueue.js';
+import { addTestCase, codeFor, loadWorkspace, removeTestCase, switchLanguage, updateTestCase, withCode } from '../lib/workspace.js';
 
 const SESSION_CACHE = 'pa.sessionCache';
 
 /** Renders `backtick` spans as <code> without using innerHTML. */
+const restoreWorkspace = (sessionId) => loadWorkspace(safeStorage.get(keys.workspace(sessionId)), safeStorage.get(keys.draft(sessionId)));
+
 const renderInlineCode = (text) =>
   text.split(/(`[^`]+`)/g).map((part, i) => (part.startsWith('`') ? <code key={i}>{part.slice(1, -1)}</code> : part));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,7 +31,7 @@ export default function Assessment() {
   const [session, setSession] = useState(null);
   const [offsetMs, setOffsetMs] = useState(0);
   const [loadError, setLoadError] = useState('');
-  const [code, setCode] = useState('');
+  const [workspace, setWorkspace] = useState(null); // { language, drafts } — see lib/workspace.js
   const [locked, setLocked] = useState(false);
   const [submit, setSubmit] = useState({ state: SUBMIT_STATE.IDLE });
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -38,9 +43,16 @@ export default function Assessment() {
   const recordRef = useRef(null);
   const submitterRef = useRef(null);
   const submittingRef = useRef(false);
+  const code = workspace ? codeFor(workspace) : '';
+  const language = workspace?.language;
+  // Refs give the auto-submit timer the latest code and language without re-subscribing.
   const codeRef = useRef(code);
+  const languageRef = useRef(language);
+  const testCasesRef = useRef(workspace?.testCases ?? []);
   const videoRef = useRef(null);
   codeRef.current = code;
+  languageRef.current = language;
+  testCasesRef.current = workspace?.testCases ?? [];
 
   // 1. Load the session from the server (authoritative deadline), with an offline fallback.
   useEffect(() => {
@@ -59,7 +71,7 @@ export default function Assessment() {
           return;
         }
         setOffsetMs(offset);
-        setCode(safeStorage.get(keys.draft(data.sessionId)) ?? data.question.starterCode);
+        setWorkspace(restoreWorkspace(data.sessionId));
         setSession(data);
       })
       .catch((err) => {
@@ -71,7 +83,7 @@ export default function Assessment() {
         const cached = safeStorage.get(SESSION_CACHE);
         if (err.status === 0 && cached) {
           setOffsetMs(cached.offsetMs ?? 0);
-          setCode(safeStorage.get(keys.draft(cached.sessionId)) ?? cached.question.starterCode);
+          setWorkspace(restoreWorkspace(cached.sessionId));
           setSession(cached);
           return;
         }
@@ -116,6 +128,7 @@ export default function Assessment() {
         if (s.state === SUBMIT_STATE.DONE) {
           queue.close();
           safeStorage.remove(keys.draft(id));
+          safeStorage.remove(keys.workspace(id));
           navigate('/done', { replace: true, state: s.result });
         }
       },
@@ -167,10 +180,21 @@ export default function Assessment() {
     };
   }, [session, token, navigate]);
 
-  // Autosave the draft locally so a refresh never loses work.
+  // Autosave every language's draft locally so a refresh never loses work.
   useEffect(() => {
-    if (session && !locked) safeStorage.set(keys.draft(session.sessionId), code);
-  }, [code, session, locked]);
+    if (session && workspace && !locked) safeStorage.set(keys.workspace(session.sessionId), workspace);
+  }, [workspace, session, locked]);
+
+  const onCodeChange = (next) => setWorkspace((ws) => withCode(ws, next));
+
+  // Switching language only swaps which draft is shown: the session, the server
+  // deadline and the countdown are untouched. The switch is logged for reviewers.
+  const onLanguageChange = (e) => {
+    const next = e.target.value;
+    if (locked || !workspace || next === workspace.language) return;
+    recordRef.current?.({ type: EVENT_TYPES.LANGUAGE, ts: Date.now(), data: { from: workspace.language, to: next } });
+    setWorkspace((ws) => switchLanguage(ws, next));
+  };
 
   const doSubmit = useCallback(async (reason) => {
     if (submittingRef.current || !submitterRef.current) return; // UC-05 client-side guard
@@ -178,7 +202,7 @@ export default function Assessment() {
     setLocked(true);
     // Get queued telemetry to the server before the session closes, but never block on it.
     await Promise.race([queueRef.current?.drain(), sleep(3000)]);
-    submitterRef.current.submit({ code: codeRef.current, reason });
+    submitterRef.current.submit({ code: codeRef.current, language: languageRef.current, testCases: testCasesRef.current, reason });
   }, []);
 
   const remaining = useCountdown({
@@ -190,8 +214,9 @@ export default function Assessment() {
   const onPaste = (e) => recordRef.current?.(pasteEventFrom(e));
 
   if (loadError) return <section className="card narrow"><div className="alert error">{loadError}</div></section>;
-  if (!session) return <section className="card narrow">Loading your assessment…</section>;
+  if (!session || !workspace) return <section className="card narrow">Loading your assessment…</section>;
 
+  const q = session.question;
   const timeUp = remaining === 0;
   const lowTime = remaining != null && remaining < 2 * 60 * 1000;
 
@@ -229,12 +254,41 @@ export default function Assessment() {
 
       <div className="panes">
         <article className="card question">
-          <h2>{session.question.title}</h2>
-          <p className="prompt">{renderInlineCode(session.question.prompt)}</p>
-          <p className="muted small">Language: {session.question.language}. Your draft is saved on this device as you type.</p>
+          <h2>{q.title}</h2>
+          <p className="prompt">{renderInlineCode(q.statement ?? q.prompt ?? '')}</p>
+          <h3>Input format</h3>
+          <ul className="spec">{(q.inputFormat ?? []).map((line) => <li key={line}>{renderInlineCode(line)}</li>)}</ul>
+          <h3>Output format</h3>
+          <p className="prompt">{renderInlineCode(q.outputFormat ?? '')}</p>
+          <h3>Constraints</h3>
+          <ul className="spec">{(q.constraints ?? []).map((line) => <li key={line}>{line}</li>)}</ul>
+          {(q.samples ?? []).map((sample, i) => (
+            <div className="sample" key={sample.input}>
+              <h3>Sample {i + 1}</h3>
+              <div className="sample-io">
+                <div><span className="muted small">Input</span><pre>{sample.input}</pre></div>
+                <div><span className="muted small">Output</span><pre>{sample.output}</pre></div>
+              </div>
+              {sample.explanation && <p className="muted small">{sample.explanation}</p>}
+            </div>
+          ))}
+          <p className="muted small">The problem is the same in every language: read from standard input, write to standard output. Your draft is saved on this device as you type, separately for each language.</p>
         </article>
         <div className="card editor-pane">
-          <CodeEditor value={code} onChange={setCode} onPaste={onPaste} disabled={locked} />
+          <div className="editor-toolbar">
+            <label htmlFor="language-select">Language</label>
+            <select id="language-select" data-testid="language-select" value={language} onChange={onLanguageChange} disabled={locked}>
+              {LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+            </select>
+          </div>
+          <CodeEditor value={code} onChange={onCodeChange} onPaste={onPaste} disabled={locked} language={language} />
+          <TestCasesPanel
+            testCases={workspace.testCases}
+            disabled={locked}
+            onAdd={() => setWorkspace((ws) => addTestCase(ws))}
+            onChange={(i, field, value) => setWorkspace((ws) => updateTestCase(ws, i, field, value))}
+            onRemove={(i) => setWorkspace((ws) => removeTestCase(ws, i))}
+          />
           <div className="actions">
             <span className="muted small">{locked ? 'Editor locked.' : 'You can submit once. This cannot be undone.'}</span>
             <button className="primary" type="button" onClick={() => doSubmit('manual')} disabled={locked} data-testid="submit">

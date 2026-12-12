@@ -60,6 +60,28 @@ Issues found while building and testing, with root cause and mitigation. Each on
 - **Fix:** extended the session to 120s (110s away) and asserted the exact `awayMs`.
 - **Lesson:** boundary tests should assert the measured value, not just the flag, so a wrong fixture is obvious.
 
+### BUG-08: Fast typing right after Enter or Tab put characters in the wrong place
+
+- **Found by:** the browser check of the new auto-indent. Typing `def f(x):`, Enter, `return x` produced `eturn xr`.
+- **Root cause:** after inserting the newline and indent, the editor restored the caret in `requestAnimationFrame`. React had already written the new value, which moved the caret to the end. A keystroke arriving before the next frame was inserted there, and then the delayed caret update moved the caret back in front of it. The original Tab handler had the same latent bug; it just rarely showed with single spaces.
+- **Fix:** the new caret position is stored in a ref and applied in `useLayoutEffect`, which runs synchronously after React updates the textarea and before the browser handles the next key.
+- **Guarded by:** E2E `editor auto-indents with the language indent and keeps fast typing in order`; the indentation rules themselves are pure functions in `client/src/lib/editorKeys.js` with unit tests.
+
+### BUG-09: `npm install` failed on Windows without C++ build tools
+
+- **Found by:** running the project on a Windows laptop with Node 22.20.
+- **Symptom:** `better-sqlite3` found no prebuilt binary, tried to compile from source with `node-gyp`, and failed with "Could not find any Visual Studio installation to use".
+- **Root cause:** a native database driver makes every reviewer's machine need a matching prebuilt binary or a full C++ toolchain.
+- **Fix:** switched to Node's built-in `node:sqlite` (`DatabaseSync`, Node 22.13+). The API is close enough that only `server/db/` changed: transactions are now a small `transaction(db, fn)` helper using `BEGIN/COMMIT/ROLLBACK`. Node prints an `ExperimentalWarning` for `node:sqlite`; it is harmless.
+- **Guarded by:** the whole integration suite runs on the new driver; `engines.node` is `>=22.13`.
+
+### BUG-10: API reported "listening" when its port was already taken
+
+- **Found by:** running `npm run dev` on Windows while an earlier server was still running. The log showed `API listening on http://localhost:3001` immediately followed by `Completed running 'server/index.js'`.
+- **Root cause:** Express 5 changed `app.listen`: a listen error such as `EADDRINUSE` is passed to the callback instead of being thrown. The callback ignored its argument, logged success, and the process exited cleanly with nothing listening.
+- **Fix:** `server/index.js` checks the callback's error, prints a clear "Port 3001 is already in use" message and exits with code 1.
+- **Guarded by:** manual check: start two servers on the same port; the second now fails loudly.
+
 ---
 
-To check that the tests protect these fixes, two were deliberately broken during development: changing the tab-switch rule from `>` to `>=`, and making submit replay any `submissionId`. Four tests failed, then passed again once the code was restored.
+To check that the tests protect these fixes, two were deliberately broken during development: changing the tab-switch rule from `>` to `>=`, and making submit replay any `submissionId`. Four tests failed, then passed again once the code was restored. The same check was done for the multi-language change: removing `language` from the cached submission payload made the submitter test fail.

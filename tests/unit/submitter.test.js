@@ -31,6 +31,23 @@ describe('submitter (UC-04 / UC-05)', () => {
     expect(s.state).toBe(SUBMIT_STATE.DONE);
   });
 
+  it('includes the selected language in the cached payload and the request', async () => {
+    const store = memoryStore();
+    const submitFn = vi.fn(async () => ({ data: {} }));
+    const s = createSubmitter({ submitFn, store, storageKey: 'k' });
+    const testCases = [{ input: '1', expectedOutput: '2' }];
+    await s.submit({ code: 'print(1)', language: 'python', testCases, reason: 'auto' });
+    expect(submitFn.mock.calls[0][0]).toMatchObject({ code: 'print(1)', language: 'python', testCases, reason: 'auto' });
+  });
+
+  it('a retried auto-submit after a refresh resends the original language, not the current one', async () => {
+    const store = memoryStore();
+    store.set('k', { code: 'int main(){}', language: 'c', reason: 'auto', submissionId: 'sub-cached-c' });
+    const submitFn = vi.fn(async () => ({ data: {} }));
+    await createSubmitter({ submitFn, store, storageKey: 'k' }).submit({ code: 'other', language: 'java', reason: 'manual' });
+    expect(submitFn).toHaveBeenCalledWith({ code: 'int main(){}', language: 'c', reason: 'auto', submissionId: 'sub-cached-c' });
+  });
+
   it('shares one request between concurrent calls (double click / timer + click)', async () => {
     const submitFn = vi.fn(async () => ({ data: {} }));
     const s = createSubmitter({ submitFn, store: memoryStore(), storageKey: 'k' });

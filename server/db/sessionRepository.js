@@ -1,3 +1,5 @@
+import { transaction } from './database.js';
+
 /**
  * Persistence for sessions and telemetry. This is the only module that knows
  * about SQL; services work with plain camelCase objects, so the store could be
@@ -18,7 +20,7 @@ export function createSessionRepository(db) {
     finalize: db.prepare(`
       UPDATE sessions
          SET submitted_at = @submittedAt, submission_id = @submissionId, submission_reason = @reason,
-             submission_timing = @timing, code = @code
+             submission_timing = @timing, code = @code, language = @language, test_cases = @testCases
        WHERE id = @id AND submitted_at IS NULL`),
     insertEvent: db.prepare(`
       INSERT OR IGNORE INTO events (session_id, client_event_id, type, client_ts, server_ts, data)
@@ -27,14 +29,15 @@ export function createSessionRepository(db) {
     allEvents: db.prepare('SELECT * FROM events ORDER BY session_id, COALESCE(client_ts, server_ts), id'),
   };
 
-  const insertEventsTx = db.transaction((sessionId, events, serverTs) => {
-    let inserted = 0;
-    for (const e of events) {
-      const info = stmt.insertEvent.run({ sessionId, ...e, serverTs, data: JSON.stringify(e.data) });
-      inserted += info.changes;
-    }
-    return inserted;
-  });
+  const insertEventsTx = (sessionId, events, serverTs) =>
+    transaction(db, () => {
+      let inserted = 0;
+      for (const e of events) {
+        const info = stmt.insertEvent.run({ sessionId, ...e, serverTs, data: JSON.stringify(e.data) });
+        inserted += Number(info.changes);
+      }
+      return inserted;
+    });
 
   return {
     createSession(s) {
@@ -47,7 +50,7 @@ export function createSessionRepository(db) {
     listSessions: () => stmt.all.all().map(toSession),
 
     /** Returns true only for the request that actually finalized the session. */
-    finalizeSubmission: (params) => stmt.finalize.run(params).changes === 1,
+    finalizeSubmission: (params) => Number(stmt.finalize.run(params).changes) === 1,
 
     /** Inserts events, ignoring duplicates (client retries). Returns number newly stored. */
     insertEvents: (sessionId, events, serverTs) => insertEventsTx(sessionId, events, serverTs),
@@ -62,6 +65,17 @@ export function createSessionRepository(db) {
       return map;
     },
   };
+}
+
+/** Never throws: an unreadable stored value is reported as no test cases. */
+function parseTestCases(json) {
+  if (!json) return [];
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 function toSession(row) {
@@ -80,5 +94,7 @@ function toSession(row) {
     submissionReason: row.submission_reason,
     submissionTiming: row.submission_timing,
     code: row.code,
+    language: row.language ?? null,
+    testCases: parseTestCases(row.test_cases),
   };
-}
+}

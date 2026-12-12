@@ -42,6 +42,47 @@
 | TC-32 | — | E | localStorage unavailable | Safari private mode / storage disabled | App still works with an in-memory fallback (no persistence across refresh) | — | 🔲 Manual |
 | TC-33 | — | E | Mobile viewport | Run on a phone-width screen | Panes stack vertically; timer and submit visible | — | 🔲 Manual |
 
+## Multi-language support
+
+| ID | Type | Scenario | Steps | Expected | Coverage | Status |
+|---|---|---|---|---|---|---|
+| TC-70 | F | Default language | Start an assessment | Dropdown above the editor shows **Java**; editor has Java starter code with highlighting and line numbers | E2E, UNIT:languages | ✅ |
+| TC-71 | F | All six languages offered | Open the dropdown | Java, Python, C, C++, JavaScript, C# | E2E, UNIT:languages | ✅ |
+| TC-72 | F | Starter code per language | Select each language for the first time | That language's starter code, reading the same `n`, `nums`, `target` input | UNIT:workspace, UNIT:languages, E2E | ✅ |
+| TC-73 | F | Highlighting follows the language | Switch Java → Python | Editor `data-language` and highlighted tokens change to Python | E2E | ✅ |
+| TC-74 | F | Drafts preserved per language | Edit Java, switch to Python and edit, switch to C#, back to Java, back to Python | Each language shows exactly what was written in it; untouched languages show starter code | E2E, UNIT:workspace | ✅ |
+| TC-75 | E | Intentionally cleared draft | Clear the editor, switch away and back | Stays empty (starter code is not re-inserted) | UNIT:workspace | ✅ |
+| TC-76 | E | Refresh after switching | Edit Java and C, reload | C still selected, both drafts restored | E2E, UNIT:workspace | ✅ |
+| TC-77 | S | Tampered local storage | Saved workspace with `ruby` draft, non-string code, unknown selected language | Unsupported entries dropped; falls back to Java | UNIT:workspace | ✅ |
+| TC-78 | F | Switching does not reset the timer | Note the timer, switch languages several times | Countdown keeps running from the server deadline; same session id; one session per email | E2E, INT | ✅ |
+| TC-79 | S | Starter code is not a paste | Switch through several languages | `Pastes: 0`; no `clipboard_paste` events; no flags | E2E | ✅ |
+| TC-80 | F | Language switches visible to reviewer | Switch languages, submit | Timeline shows "Switched language: A → B" rows; stats count switches; never flagged | E2E, INT | ✅ |
+| TC-81 | F | Manual submission stores language | Submit in each of the six languages | API returns and stores the language; reviewer shows it and highlights with that grammar | INT (×6), E2E | ✅ |
+| TC-82 | F | Auto-submission stores language | Select C++, let the clock hit 00:00 (offline, then reconnect) | Stored with `language: cpp`, `reason: auto` | E2E, INT | ✅ |
+| TC-83 | E | Offline retry after refresh keeps the captured language | Cached C payload, refresh, candidate now on Java | Retry sends the cached C code and language, not the current selection | UNIT:submitter | ✅ |
+| TC-84 | S | Language validation | Submit with missing, `ruby`, `Java`, `C++`, `7` | 400 with a `language` error; session stays open; a valid retry succeeds | INT | ✅ |
+| TC-85 | S | Invalid `language_change` telemetry | `to: kotlin`, `from === to`, labels instead of ids | Rejected by index; valid events in the batch stored | INT, UNIT:events | ✅ |
+| TC-86 | F | Dropdown locked | Time runs out / answer submitted | Dropdown and editor disabled | E2E (expiry) | ✅ |
+| TC-87 | F | Idempotent replay keeps language | Same `submissionId` twice, then a new one in another language | 200 replay with the first language; 409 for the new one | INT | ✅ |
+| TC-88 | E | Upgrade of an existing database | Open a database created without `language` | Column added once; old rows kept, read as JavaScript | INT:migration | ✅ |
+| TC-89 | F | Auto-indent | Python: type `def f(x):`, Enter, type immediately | Next line indented 4 spaces; characters stay in typed order | E2E, UNIT:workspace | ✅ |
+| TC-90 | F | Long line / scroll alignment | Type a line wider than the editor and scroll | Highlighted text, caret and line numbers stay aligned | — | 🔲 Manual |
+
+## Candidate test cases
+
+| ID | Type | Scenario | Steps | Expected | Coverage | Status |
+|---|---|---|---|---|---|---|
+| TC-91 | F | Add test cases before submitting | Add two cases with input and expected output, submit | Both stored and shown in the reviewer's "Candidate test cases" table; roster count 2 | E2E, INT | ✅ |
+| TC-92 | F | Optional | Submit without adding any | Accepted; reviewer shows "did not write any test cases" | INT | ✅ |
+| TC-93 | E | Blank row | Add a row and leave it empty | Not stored | E2E, INT, UNIT:workspace | ✅ |
+| TC-94 | F | Survive language switch and refresh | Add cases, switch language, reload | Same cases still there | E2E, UNIT:workspace | ✅ |
+| TC-95 | F | Included in auto-submit | Add a case, go offline, let time run out, reconnect | Stored with the auto-submission | E2E (expiry), INT | ✅ |
+| TC-96 | F | Locked after time is up | Reach 00:00 | Add button and case fields disabled | E2E (expiry) | ✅ |
+| TC-97 | E | Limit | Try to add an 11th case | Button disabled at 10; API rejects 11 with 400 | UNIT:workspace, INT | ✅ |
+| TC-98 | S | Tampered payload | Send non-text fields, a 2,001-char field, a non-array, or extra fields like `passed: true` | 400 for invalid shapes; extra fields stripped | INT, UNIT:workspace | ✅ |
+| TC-99 | E | Corrupt stored value | Stored JSON is unreadable | Reviewer page loads; shows no test cases | INT | ✅ |
+| TC-100 | S | Not counted as editor paste | Paste into a test-case box | Paste counter unchanged (only the code editor is monitored) | E2E | ✅ |
+
 ## Server and security
 
 | ID | Type | Scenario | Expected | Coverage | Status |

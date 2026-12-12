@@ -1,6 +1,6 @@
 # Proctored Assessment Web App
 
-A timed, single-question coding assessment that records integrity telemetry (tab switches, pastes, periodic snapshots) and gives reviewers a dashboard to audit each attempt.
+A timed, single-question coding assessment that records integrity telemetry (tab switches, pastes, periodic snapshots) and gives reviewers a dashboard to audit each attempt. Candidates can answer in **Java (default), Python, C, C++, JavaScript or C#**.
 
 | Candidate workspace | Reviewer audit |
 |---|---|
@@ -14,7 +14,7 @@ A timed, single-question coding assessment that records integrity telemetry (tab
 
 ## Quick start
 
-Requirements: Node.js 20 or newer.
+Requirements: Node.js 22.13 or newer (the database uses Node's built-in `node:sqlite`, so `npm install` compiles nothing).
 
 ```bash
 npm install
@@ -30,6 +30,8 @@ Production-style single process (API + built UI on one port):
 npm run build
 REVIEWER_KEY=change-me npm start      # http://localhost:3001
 ```
+
+On Windows PowerShell set the variable first: `$env:REVIEWER_KEY="change-me"; npm start`.
 
 | Env var | Default | Purpose |
 |---|---|---|
@@ -50,7 +52,7 @@ npm run test:all          # everything
 
 If you already have Chrome installed you can skip the Playwright download: `PW_CHROME_PATH=/path/to/chrome npm run test:e2e`.
 
-Current results: **126 Vitest tests** (89 unit, 37 integration) and **6 Playwright tests**, all passing. Coverage of server, shared and client logic modules: ~94% statements, ~90% branches.
+Current results: **217 Vitest tests** (154 unit, 63 integration) and **10 Playwright tests**, all passing. Coverage of server, shared and client logic modules: ~94% statements, ~90% branches.
 
 | Suite | File | What it proves |
 |---|---|---|
@@ -58,14 +60,18 @@ Current results: **126 Vitest tests** (89 unit, 37 integration) and **6 Playwrig
 | Unit | `tests/unit/events.test.js` | Event validation, whitelist sanitizing (tampering), corrupt-row normalization |
 | Unit | `tests/unit/flags.test.js` | Flag thresholds (exactly 3 vs 4 switches, 100 vs 101 chars), away-time pairing, score |
 | Unit | `tests/unit/client-telemetry.test.js` | Onboarding validation, focus state machine under rapid switching, paste handling, telemetry queue (in-flight guard, retry, persistence) |
-| Unit | `tests/unit/submitter.test.js` | Local caching, backoff retry with a stable submission id, double-click sharing, 409 handling |
-| Integration | `tests/integration/api.test.js` | Every endpoint over HTTP with an in-memory DB and a fake clock: UC-01 to UC-06, auth, payload tampering, concurrent submits |
-| E2E | `tests/e2e/*.spec.js` | Real browser: blocked onboarding; **start → focus switch → paste → submit → reviewer view**; rapid switching; refresh resume; offline at 00:00 then reconnect; roster polling |
+| Unit | `tests/unit/submitter.test.js` | Local caching, backoff retry with a stable submission id, double-click sharing, 409 handling, language kept in the cached payload |
+| Unit | `tests/unit/languages.test.js` | The six languages, Java default, strict id validation, starter code, language-independent question |
+| Unit | `tests/unit/workspace.test.js` | Per-language drafts survive switching and refresh, starter code on first visit, tampered storage ignored; editor indentation rules; candidate test cases (add/edit/remove, limits, validation) |
+| Integration | `tests/integration/api.test.js` | Every endpoint over HTTP with an in-memory DB and a fake clock: UC-01 to UC-06, auth, payload tampering, concurrent submits, submissions in each language, language validation, auto-submit language, language-switch telemetry, candidate test cases (stored, optional, validated, kept on auto-submit) |
+| Integration | `tests/integration/migration.test.js` | An existing database without the `language` and `test_cases` columns is upgraded in place and old rows survive |
+| E2E | `tests/e2e/*.spec.js` | Real browser: blocked onboarding; **start → focus switch → paste → submit → reviewer view**; rapid switching; refresh resume; offline at 00:00 then reconnect (with the selected language); roster polling; language switching keeps drafts, timer and paste count; refresh keeps language; auto-indent; candidate test cases reach the reviewer |
 
 ## Architecture
 
 ```
-shared/            Rules used by BOTH browser and server (durations, thresholds, timing math)
+shared/            Rules used by BOTH browser and server (durations, thresholds, timing math,
+                   supported languages + starter code in languages.js)
 server/
   app.js           createApp({ db, clock, config }): dependency injection for tests
   http/            Express routes + auth/error middleware (thin: no business rules)
@@ -73,12 +79,13 @@ server/
   domain/          Pure functions: event validation/normalization, flag aggregation
   db/              SQLite schema + repository (the only code that knows SQL)
 client/src/
-  lib/             Framework-free logic: focus tracker, telemetry queue, submitter, paste, snapshot
+  lib/             Framework-free logic: focus tracker, telemetry queue, submitter, paste, snapshot,
+                   workspace (per-language drafts), editorKeys (indentation), highlight
   hooks/ pages/ components/   React UI
 tests/             unit/ integration/ e2e/
 ```
 
-**Why this stack.** Express + React (Vite) + SQLite (`better-sqlite3`) keeps the moving parts small enough for a 5-hour box while still separating UI, HTTP, business rules and persistence. SQLite gives real transactions and a `UNIQUE` constraint for idempotency with zero setup; swapping to PostgreSQL only touches `server/db/`. Plain JavaScript (no TypeScript) was a time trade-off; validation at the API boundary covers the safety TypeScript would not give at runtime anyway.
+**Why this stack.** Express + React (Vite) + SQLite (Node's built-in `node:sqlite`) keeps the moving parts small enough for a 5-hour box while still separating UI, HTTP, business rules and persistence. SQLite gives real transactions and a `UNIQUE` constraint for idempotency with zero setup; swapping to PostgreSQL only touches `server/db/`. Plain JavaScript (no TypeScript) was a time trade-off; validation at the API boundary covers the safety TypeScript would not give at runtime anyway.
 
 **Key decisions**
 
@@ -87,7 +94,34 @@ tests/             unit/ integration/ e2e/
 - **Telemetry is at-least-once, stored exactly once.** Each event has a client id; the server de-duplicates with `UNIQUE(session_id, client_event_id)`. Batches are partially accepted: valid events are stored, invalid ones reported by index. Only whitelisted fields are kept.
 - **Clean focus signals.** `blur`, `focus` and `visibilitychange` fire in overlapping combinations. A small state machine turns them into strictly alternating blur/focus events with strictly increasing timestamps.
 - **Nothing crashes the reviewer.** Stored rows are normalized defensively; unreadable payloads or unknown types become `corrupt` events that render as a hatched "Unreadable telemetry event" row, and every timeline row sits in its own error boundary.
+- **One question, six languages.** The problem uses stdin/stdout, so the statement, input/output format, constraints and samples are identical in every language. `shared/languages.js` is the single list of languages, used by the dropdown, the editor's highlighting and indentation, and the API's validation.
 - **Privacy by default.** Paste events record the length only, never the content. Tokens are stored as SHA-256 hashes.
+
+## Multi-language support
+
+- **Selection.** A dropdown above the editor offers Java (default), Python, C, C++, JavaScript and C#. It is disabled, like the editor, once the answer is submitted or time runs out.
+- **Separate drafts.** The workspace keeps one draft per language (`client/src/lib/workspace.js`). The first time a language is opened it shows that language's starter code, which reads the input exactly as the statement describes. Switching back restores what the candidate wrote. All drafts are autosaved locally, so a refresh restores the selected language and every draft.
+- **Editor.** A transparent textarea sits on top of a highlight.js layer, so highlighting follows the selected language while paste capture keeps working exactly as before. Line numbers stay; Tab/Shift+Tab use the language's indent (4 spaces, or 2 for JavaScript); Enter keeps indentation and indents after `{ ( [` (and after `:` in Python).
+- **Nothing else changes on a switch.** It is client-side only: same session, same server deadline, same countdown. Loading starter code sets the textarea value directly; it is not a clipboard event, so it can't produce a paste violation. Each switch is logged as a `language_change` event so reviewers see it on the timeline, and it is never flagged.
+- **Submission.** Manual and automatic submissions send `{ code, language }`. The cached payload used for offline retry includes the language, so a retry after a refresh sends exactly what was captured at 00:00.
+- **Server.** `language` must be one of `java, python, c, cpp, javascript, csharp` (exact, lowercase ids), otherwise the request gets `400`. It is stored in the new `sessions.language` column.
+- **Reviewer.** The roster has a Language column (the submitted language, or the currently selected one for attempts still in progress). The audit page shows the language and number of switches, and highlights the code with the right grammar. All integrity logs, timestamps, snapshots and flags are unchanged.
+- **No code execution.** The app does not run submitted code (it didn't before either), so there is no compiler or sandbox to extend.
+
+## Candidate test cases
+
+Before submitting, the candidate can write up to **10 test cases** in a "Your test cases" panel under the editor: an input (in the problem's input format) and the output they expect. This shows a reviewer how the candidate thought about edge cases.
+
+- **Optional.** Submitting without test cases is allowed, so auto-submit at 00:00 can never be blocked.
+- **Language-independent.** Test cases belong to the problem, so they stay when the candidate switches language. They are autosaved with the drafts and survive a refresh.
+- **Submitted with the code**, manually or automatically, as `testCases: [{ input, expectedOutput }]`. The offline retry cache includes them.
+- **Validated on the server** (`shared/testCases.js`, shared with the client): at most 10 cases, text only, 2,000 characters per field. Unknown fields are dropped and completely blank rows are ignored. Anything invalid gets `400`.
+- **Shown to reviewers** in a "Candidate test cases" table on the audit page; the roster API includes `testCaseCount`.
+- **Not executed.** There is no code execution engine, so test cases are evidence of the candidate's thinking, not a pass/fail result. Typing in these boxes is not editor activity, so it isn't logged as a clipboard event.
+
+**Database changes.** Two nullable columns on `sessions`, added by an idempotent migration (`server/db/database.js`, `COLUMN_MIGRATIONS`) that runs on startup, so existing databases are upgraded in place:
+- `language TEXT`: rows submitted before this change have `NULL` and are reported as JavaScript, the only language the app supported then.
+- `test_cases TEXT`: a JSON array. `NULL` or an unreadable value reads as no test cases.
 
 ## API
 
@@ -98,11 +132,13 @@ All responses are JSON. Errors look like `{ "error": { "code", "message", "detai
 | `POST /api/sessions/start` `{name, email, consent:{webcam,screen}}` | none | `201` token, `expiresAt`, `serverNow`, question | `400` field errors, `409 active_session_exists` |
 | `GET /api/sessions/current` (resume after refresh) | Bearer | `200` | `401` |
 | `POST /api/sessions/events` `{events:[{id,type,ts,data}]}` | Bearer | `202 {accepted, duplicates, rejected[]}` | `400`, `409 session_closed`, `413` (>200 events) |
-| `POST /api/sessions/submit` `{code, submissionId, reason}` | Bearer | `201`, or `200` replay | `400`, `409 already_submitted`, `413` |
-| `GET /api/reviewer/sessions` | `x-reviewer-key` | `200 {sessions}` with status, score, flaggedEventCount, flags | `401` |
-| `GET /api/reviewer/sessions/:id` | `x-reviewer-key` | `200` full audit: code, events, flags, stats, away intervals | `401`, `404` |
+| `POST /api/sessions/submit` `{code, language, testCases?, submissionId, reason}` | Bearer | `201`, or `200` replay (both include `language`, `testCaseCount`) | `400` (incl. missing/unsupported `language`, invalid `testCases`), `409 already_submitted`, `413` |
+| `GET /api/reviewer/sessions` | `x-reviewer-key` | `200 {sessions}` with status, score, flaggedEventCount, flags, `language`, `currentLanguage`, `testCaseCount` | `401` |
+| `GET /api/reviewer/sessions/:id` | `x-reviewer-key` | `200` full audit: code, `language`, `currentLanguage`, `testCases`, events, flags, stats (incl. `languageSwitches`), away intervals | `401`, `404` |
 
-Event types: `integrity_blur`, `integrity_focus`, `clipboard_paste` (`length`, `readable`), `snapshot_capture` (`image` data URL ≤ 80 KB, `source`), `session_resumed`.
+`/start` and `/current` now return the question as `statement`, `inputFormat`, `outputFormat`, `constraints` and `samples`, plus `languages`, `defaultLanguage` and `testCaseLimits`. `language` is `null` until something is submitted; `currentLanguage` is the submitted language, or the last one selected (Java if none).
+
+Event types: `integrity_blur`, `integrity_focus`, `clipboard_paste` (`length`, `readable`), `snapshot_capture` (`image` data URL ≤ 80 KB, `source`), `session_resumed`, `language_change` (`from`, `to`: two different supported ids; informational, never flagged).
 
 ### Flags and score
 
@@ -125,12 +161,12 @@ Event types: `integrity_blur`, `integrity_focus`, `clipboard_paste` (`length`, `
 - **No server-side auto-finalize.** If a candidate closes the tab and never returns, the session shows as *Expired* with no code. A next step would be periodic draft sync so the server can finalize the last draft at the deadline.
 - **No rate limiting** on `/start` or `/events`; add per-IP and per-token limits before real use.
 - **Telemetry can be suppressed** by a determined candidate (e.g. disabling JavaScript). Missing snapshots are flagged precisely because silence is itself a signal.
-- The code is not executed or graded; "score" is integrity only.
+- The code is not executed or graded in any language; "score" is integrity only.
 
 ## AI usage disclosure
 
 This project was built with **Claude (Anthropic)** in a single chat session, as permitted by the assignment's AI policy. The chat link is shared with the submission.
 
-- **How it was used:** I drafted the architecture, server and client code, all three test suites, the walkthrough screenshot script, and this documentation from the assignment brief. It also ran the tests and the browser flows in a sandbox and fixed the bugs listed in [docs/BUG_LOG.md](docs/BUG_LOG.md).
- **What I did:** I set up the Git repository under my own account and pushed it to GitHub. I applied the Windows compatibility changes to `package.json`, `server/index.js` and `playwright.config.js` (with Claude's guidance) after finding that the original scripts used Unix-only syntax. I reviewed the README, test matrix and bug log. 
+- **How it was used:** Claude drafted the architecture, server and client code, all three test suites, the walkthrough screenshot script, and this documentation from the assignment brief. It also ran the tests and the browser flows in a sandbox and fixed the bugs listed in [docs/BUG_LOG.md](docs/BUG_LOG.md). In a follow-up in the same chat, Claude implemented the multi-language feature from the requirements list I gave it (language list, Java default, per-language drafts, backend validation and storage, reviewer display, tests and docs), switched the database driver to `node:sqlite` after `better-sqlite3` failed to install on Windows, added the candidate test-case panel, and wrote the changes into my local copy.
+- **What I did:** I set up the Git repository under my own account and pushed it to GitHub. I applied the Windows compatibility changes to `package.json`, `server/index.js` and `playwright.config.js` with Claude's guidance, after it pointed out that the original scripts used Unix-only syntax. I asked for the multi-language feature with a written list of requirements, ran the install and test suite on my Windows machine, and reviewed the README, test matrix and bug log.
 - **Ownership:** I have read the code and can explain every module, the timing and idempotency design, and the tests.

@@ -6,6 +6,7 @@ import { FlagChip, scoreClass, StatusTag } from '../components/StatusTag.jsx';
 import Timeline from '../components/Timeline.jsx';
 import { ReviewerKeyForm, useReviewerKey } from '../components/ReviewerGate.jsx';
 import { api } from '../lib/api.js';
+import { languageLabel } from '../../../shared/languages.js';
 
 const fmt = (ts) => (ts ? new Date(ts).toLocaleString() : '—');
 const secs = (ms) => `${Math.round((ms ?? 0) / 1000)}s`;
@@ -32,6 +33,7 @@ export default function ReviewerSession() {
   if (!s) return <section className="card">Loading…</section>;
 
   const stats = s.stats ?? {};
+  const testCases = Array.isArray(s.testCases) ? s.testCases : [];
   return (
     <div className="audit" data-testid="session-audit">
       <Link to="/reviewer" className="small">← All attempts</Link>
@@ -50,6 +52,13 @@ export default function ReviewerSession() {
           <div><dt>Started</dt><dd>{fmt(s.startedAt)}</dd></div>
           <div><dt>Deadline</dt><dd>{fmt(s.expiresAt)}</dd></div>
           <div><dt>Submitted</dt><dd>{fmt(s.submittedAt)} {s.submissionReason && <span className="muted">({s.submissionReason}, {s.submissionTiming?.replace('_', ' ')})</span>}</dd></div>
+          <div>
+            <dt>Language</dt>
+            <dd data-testid="stat-language">
+              {s.language ? languageLabel(s.language) : <>{languageLabel(s.currentLanguage)} <span className="muted">(selected, not submitted)</span></>}
+              {stats.languageSwitches ? <span className="muted"> · switched {stats.languageSwitches}×</span> : null}
+            </dd>
+          </div>
           <div><dt>Tab switches</dt><dd data-testid="stat-tab-switches">{stats.tabSwitches ?? 0}</dd></div>
           <div><dt>Time away</dt><dd>{secs(stats.awayMs)}</dd></div>
           <div><dt>Pastes</dt><dd>{stats.pastes ?? 0} ({stats.largePastes ?? 0} large)</dd></div>
@@ -71,10 +80,35 @@ export default function ReviewerSession() {
       </section>
 
       <div className="panes">
-        <section className="card">
-          <h2>Submitted code</h2>
-          <ErrorBoundary><CodeView code={s.code} language={s.question?.language} /></ErrorBoundary>
-        </section>
+        <div>
+          <section className="card">
+            <div className="row-between">
+              <h2>Submitted code</h2>
+              {s.language && <span className="lang-badge" data-testid="code-language">{languageLabel(s.language)}</span>}
+            </div>
+            <ErrorBoundary><CodeView code={s.code} language={s.language} /></ErrorBoundary>
+          </section>
+          <section className="card" data-testid="reviewer-testcases">
+            <h2>Candidate test cases {testCases.length ? `(${testCases.length})` : ''}</h2>
+            {testCases.length ? (
+              <table className="tc-table">
+                <thead><tr><th>#</th><th>Input</th><th>Expected output</th></tr></thead>
+                <tbody>
+                  {testCases.map((tc, i) => (
+                    <tr key={i} data-testid="reviewer-testcase">
+                      <td className="muted">{i + 1}</td>
+                      <td><pre>{tc.input}</pre></td>
+                      <td><pre>{tc.expectedOutput}</pre></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="muted">{s.submittedAt ? 'The candidate did not write any test cases.' : 'Shown here once the answer is submitted.'}</p>
+            )}
+            <p className="muted small">Written by the candidate before submitting. They are not executed.</p>
+          </section>
+        </div>
         <section className="card">
           <h2>Integrity timeline</h2>
           <Timeline events={s.events} startedAt={s.startedAt} />

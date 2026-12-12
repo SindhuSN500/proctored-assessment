@@ -20,4 +20,16 @@ const app = createApp({
   staticDir: path.join(root, 'dist'), 
 });
 
-app.listen(port, () => console.log(`API listening on http://localhost:${port} (db: ${dbFile})`));
+// Express 5 passes listen errors (e.g. EADDRINUSE) to this callback instead of
+// throwing, so check it: otherwise a busy port looks like a successful start.
+app.listen(port, (err) => {
+  if (err) {
+    console.error(
+      err.code === 'EADDRINUSE'
+        ? `[error] Port ${port} is already in use. Stop the other server (or set PORT) and try again.`
+        : `[error] Could not start the API: ${err.message}`,
+    );
+    process.exit(1);
+  }
+  console.log(`API listening on http://localhost:${port} (db: ${dbFile})`);
+});

@@ -4,6 +4,25 @@ import { classifySubmission, computeExpiresAt, effectiveStatus, isOpen } from '.
 import { normalizeStoredEvent, validateEvent } from '../domain/events.js';
 import { aggregateFlags } from '../domain/flags.js';
 import { badRequest, conflict, notFound, tooLarge, unauthorized } from './errors.js';
+import { DEFAULT_LANGUAGE, isSupportedLanguage, LANGUAGES, LEGACY_LANGUAGE } from '../../shared/languages.js';
+import { normalizeTestCases, TEST_CASE_LIMITS } from '../../shared/testCases.js';
+
+/** Question payload sent to candidates: identical for every language. */
+const questionView = () => ({
+  id: QUESTION.id,
+  title: QUESTION.title,
+  statement: QUESTION.statement,
+  inputFormat: QUESTION.inputFormat,
+  outputFormat: QUESTION.outputFormat,
+  constraints: QUESTION.constraints,
+  samples: QUESTION.samples,
+  languages: LANGUAGES.map(({ id, label }) => ({ id, label })),
+  testCaseLimits: TEST_CASE_LIMITS,
+  defaultLanguage: DEFAULT_LANGUAGE,
+});
+
+/** Language of a stored submission; rows from before multi-language support were JavaScript. */
+const submittedLanguage = (s) => s.language ?? (s.submittedAt != null ? LEGACY_LANGUAGE : null);
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
@@ -27,7 +46,7 @@ export function createSessionService({ repo, clock, config }) {
       serverNow: now,
       graceMs,
       submittedAt: session.submittedAt,
-      question: { id: QUESTION.id, title: QUESTION.title, prompt: QUESTION.prompt, language: QUESTION.language, starterCode: QUESTION.starterCode },
+      question: questionView(),
     };
   }
 
@@ -106,10 +125,18 @@ export function createSessionService({ repo, clock, config }) {
      */
     submit(session, input) {
       const code = input?.code;
+      const language = input?.language;
       const submissionId = input?.submissionId;
       const reason = input?.reason === 'auto' ? 'auto' : 'manual';
       if (typeof code !== 'string') throw badRequest('code must be a string');
       if (code.length > LIMITS.CODE_MAX_CHARS) throw tooLarge(`code exceeds ${LIMITS.CODE_MAX_CHARS} characters`);
+      if (!isSupportedLanguage(language)) {
+        throw badRequest('language must be one of the supported languages', {
+          language: `Expected one of: ${LANGUAGES.map((l) => l.id).join(', ')}`,
+        });
+      }
+      const cases = normalizeTestCases(input?.testCases);
+      if (!cases.ok) throw badRequest(cases.error, { testCases: cases.error });
       if (typeof submissionId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(submissionId)) {
         throw badRequest('submissionId (8-64 url-safe chars) is required for idempotency');
       }
@@ -122,7 +149,16 @@ export function createSessionService({ repo, clock, config }) {
 
       const now = clock.now();
       const timing = classifySubmission({ expiresAt: session.expiresAt, graceMs, submittedAt: now });
-      const won = repo.finalizeSubmission({ id: session.id, submittedAt: now, submissionId, reason, timing, code });
+      const won = repo.finalizeSubmission({
+        id: session.id,
+        submittedAt: now,
+        submissionId,
+        reason,
+        timing,
+        code,
+        language,
+        testCases: JSON.stringify(cases.testCases),
+      });
       if (!won) {
         // Lost a race with a concurrent request: re-read and apply the same rules.
         const fresh = repo.findById(session.id);
@@ -147,6 +183,9 @@ export function createSessionService({ repo, clock, config }) {
           expiresAt: s.expiresAt,
           submittedAt: s.submittedAt,
           submissionTiming: s.submissionTiming,
+          language: submittedLanguage(s),
+          currentLanguage: submittedLanguage(s) ?? analysis.lastSelectedLanguage ?? DEFAULT_LANGUAGE,
+          testCaseCount: s.testCases.length,
           score: analysis.integrityScore,
           flaggedEventCount: analysis.flaggedEventCount,
           flags: analysis.flags.map(({ code, severity }) => ({ code, severity })),
@@ -171,8 +210,11 @@ export function createSessionService({ repo, clock, config }) {
         submittedAt: s.submittedAt,
         submissionReason: s.submissionReason,
         submissionTiming: s.submissionTiming,
-        question: { id: QUESTION.id, title: QUESTION.title, language: QUESTION.language },
+        question: { id: QUESTION.id, title: QUESTION.title },
         code: s.code,
+        language: submittedLanguage(s),
+        currentLanguage: submittedLanguage(s) ?? analysis.lastSelectedLanguage ?? DEFAULT_LANGUAGE,
+        testCases: s.testCases,
         score: analysis.integrityScore,
         flaggedEventCount: analysis.flaggedEventCount,
         flags: analysis.flags,
@@ -191,6 +233,8 @@ function submissionView(s) {
     submittedAt: s.submittedAt,
     submissionReason: s.submissionReason,
     submissionTiming: s.submissionTiming,
+    language: submittedLanguage(s),
+    testCaseCount: s.testCases.length,
     late: s.submissionTiming === SUBMISSION_TIMING.LATE,
   };
 }
