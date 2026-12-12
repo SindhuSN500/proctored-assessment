@@ -17,7 +17,7 @@ if (!process.env.REVIEWER_KEY) {
 const app = createApp({
   db: openDatabase(dbFile),
   config: { reviewerKey, durationMs },
-  staticDir: process.env.NODE_ENV === 'production' ? path.join(root, 'dist') : undefined,
+  staticDir: path.join(root, 'dist'), 
 });
 
 app.listen(port, () => console.log(`API listening on http://localhost:${port} (db: ${dbFile})`));

@@ -7,7 +7,7 @@
     "dev:api": "node --watch server/index.js",
     "dev:web": "vite",
     "build": "vite build",
-    "start": "NODE_ENV=production node server/index.js",
+    "start": "node server/index.js",
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",

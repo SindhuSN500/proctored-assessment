@@ -1,13 +1,20 @@
+import fs from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
-// Two production servers: one with the real 15-minute clock (happy path),
-// one with an 8-second clock so the hard-expiry test runs quickly.
-const server = (port, extraEnv = '') => ({
-  command: `rm -f data/e2e-${port}.db* && ${extraEnv} DB_FILE=data/e2e-${port}.db PORT=${port} REVIEWER_KEY=e2e-key NODE_ENV=production node server/index.js`,
-  url: `http://localhost:${port}/api/health`,
-  reuseExistingServer: false,
-  timeout: 30_000,
-});
+// Two servers: one with the real 15-minute clock (happy path), one with an
+// 8-second clock so the hard-expiry test runs quickly. Settings go through
+// `env` rather than shell syntax so this also works on Windows.
+const server = (port, extraEnv = {}) => {
+  const db = `data/e2e-${port}.db`;
+  for (const f of [db, `${db}-wal`, `${db}-shm`]) fs.rmSync(f, { force: true });
+  return {
+    command: 'node server/index.js',
+    url: `http://localhost:${port}/api/health`,
+    env: { ...process.env, ...extraEnv, DB_FILE: db, PORT: String(port), REVIEWER_KEY: 'e2e-key' },
+    reuseExistingServer: false,
+    timeout: 30_000,
+  };
+};
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -22,5 +29,5 @@ export default defineConfig({
     launchOptions: process.env.PW_CHROME_PATH ? { executablePath: process.env.PW_CHROME_PATH } : {},
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  webServer: [server(4173), server(4174, 'ASSESSMENT_DURATION_MS=8000')],
+  webServer: [server(4173), server(4174, { ASSESSMENT_DURATION_MS: '8000' })],
 });
