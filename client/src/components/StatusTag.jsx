@@ -12,6 +12,10 @@ const FLAG_LABELS = {
   missing_snapshots: 'Missing snapshots',
   clock_skew: 'Clock skew',
   corrupt_telemetry: 'Corrupt telemetry',
+  phone_detected: 'Phone',
+  multiple_faces: 'Multiple faces',
+  face_not_visible: 'Face not visible',
+  camera_tracking_unavailable: 'No camera check',
 };
 
 export function FlagChip({ code, severity = 'medium' }) {

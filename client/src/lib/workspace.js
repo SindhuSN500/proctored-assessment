@@ -45,3 +45,10 @@ export function switchLanguage(ws, next) {
   if (next === ws.language) return ws;
   return { ...ws, language: next };
 }
+
+/** Discards the current language's draft, so the editor shows its starter code again. Other languages are untouched. */
+export function resetCode(ws) {
+  if (!(ws.language in ws.drafts)) return ws;
+  const { [ws.language]: _discarded, ...rest } = ws.drafts;
+  return { ...ws, drafts: rest };
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getLanguage, LANGUAGES } from '../../shared/languages.js';
-import { codeFor, loadWorkspace, switchLanguage, withCode } from '../../client/src/lib/workspace.js';
+import { codeFor, loadWorkspace, resetCode, switchLanguage, withCode } from '../../client/src/lib/workspace.js';
 import { applyEnter, applyOutdent, applyTab } from '../../client/src/lib/editorKeys.js';
 
 describe('workspace: language selection and code preservation', () => {
@@ -40,6 +40,15 @@ describe('workspace: language selection and code preservation', () => {
     const frozen = JSON.stringify(before);
     switchLanguage(withCode(before, 'x'), 'python');
     expect(JSON.stringify(before)).toBe(frozen);
+  });
+
+  it('reset discards only the current language draft, bringing back its starter code', () => {
+    let ws = withCode(loadWorkspace(null), '// java work');
+    ws = withCode(switchLanguage(ws, 'python'), '# python work');
+    ws = resetCode(ws);
+    expect(codeFor(ws)).toBe(getLanguage('python').starterCode);
+    expect(codeFor(ws, 'java')).toBe('// java work');
+    expect(resetCode(ws)).toBe(ws); // nothing left to reset: same object
   });
 
   it('returns the same object when switching to the current language', () => {

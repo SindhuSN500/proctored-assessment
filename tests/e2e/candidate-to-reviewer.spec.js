@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiGet, openReviewer, pasteIntoEditor, startAssessment, switchAway } from './helpers.js';
+import { apiGet, openReviewer, pasteIntoEditor, startAssessment, submitSolution, switchAway } from './helpers.js';
 
 const SOLUTION = `function twoSum(nums, target) {
   const seen = new Map();
@@ -11,6 +11,7 @@ const SOLUTION = `function twoSum(nums, target) {
 }`;
 
 test('UC-01: empty onboarding is blocked and no session starts', async ({ page, request, baseURL }) => {
+  const before = (await apiGet(request, baseURL, '/api/reviewer/sessions')).sessions.length;
   await page.goto('/');
   await page.click('button:has-text("Start assessment")');
   await expect(page.getByText('Please enter your name.')).toBeVisible();
@@ -18,7 +19,7 @@ test('UC-01: empty onboarding is blocked and no session starts', async ({ page, 
   await expect(page.getByText('Both consents are required to start.')).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   const { sessions } = await apiGet(request, baseURL, '/api/reviewer/sessions');
-  expect(sessions).toHaveLength(0);
+  expect(sessions).toHaveLength(before); // other spec files may have run first
 });
 
 test('happy path: start → focus switch → paste → submit → reviewer audit', async ({ page }) => {
@@ -35,6 +36,8 @@ test('happy path: start → focus switch → paste → submit → reviewer audit
 
   // UC-05 (client side): a double click sends one submission.
   await page.getByTestId('submit').dblclick();
+  await expect(page.getByTestId('confirm-submit')).toHaveCount(1); // one dialog, not two
+  await page.getByTestId('confirm-submit-yes').click();
   await expect(page.getByTestId('done')).toBeVisible();
 
   await openReviewer(page);
@@ -65,7 +68,7 @@ test('UC-02: rapid switching produces clean pairs and trips the >3 flag', async 
     });
   }
   await expect(page.getByTestId('counters')).toContainText('Tab switches: 6');
-  await page.getByTestId('submit').click();
+  await submitSolution(page);
   await expect(page.getByTestId('done')).toBeVisible();
 
   const { sessions } = await apiGet(request, baseURL, '/api/reviewer/sessions');
@@ -88,7 +91,7 @@ test('refresh mid-test keeps the server deadline and the draft', async ({ page, 
   expect(after <= before).toBe(true); // "14:57" <= "14:58": no fresh 15:00
   expect(after).not.toBe('15:00');
 
-  await page.getByTestId('submit').click();
+  await submitSolution(page);
   await expect(page.getByTestId('done')).toBeVisible();
   const { sessions } = await apiGet(request, baseURL, '/api/reviewer/sessions');
   const detail = await apiGet(request, baseURL, `/api/reviewer/sessions/${sessions.find((x) => x.email === 'rita@example.com').id}`);

@@ -82,6 +82,26 @@ Issues found while building and testing, with root cause and mitigation. Each on
 - **Fix:** `server/index.js` checks the callback's error, prints a clear "Port 3001 is already in use" message and exits with code 1.
 - **Guarded by:** manual check: start two servers on the same port; the second now fails loudly.
 
+### EDGE-11: Few or no snapshots while the candidate is on another tab
+
+- **Found by:** reviewing an in-progress attempt while it was open in another tab of the same browser. The reviewer saw "Missing snapshots" and "Long absence".
+- **Root cause:** snapshots and uploads run on timers in the candidate's tab, and browsers throttle timers in background tabs (Chrome to about once a minute, less after a while). Events captured meanwhile also wait in the local queue until the next flush.
+- **Mitigation:** the queue is flushed the moment the tab is hidden, and a fresh snapshot is taken (and sent) as soon as the candidate returns. The gap itself is real evidence, so it stays visible as `long_absence` / `missing_snapshots` rather than being hidden.
+- **Guarded by:** manual check (TC-110); the throttling itself can't be reproduced reliably in headless tests.
+
+### TEST-12: A browser test assumed it ran first
+
+- **Found by:** adding `tests/e2e/camera-tracking.spec.js`, which sorts before the existing spec file.
+- **Root cause:** the onboarding test asserted the database had **zero** sessions, which only held when nothing had run before it.
+- **Fix:** it now compares the session count before and after the blocked attempt.
+
+### BUG-13: Double-clicking Submit opened and immediately closed the confirmation
+
+- **Found by:** the existing double-submit browser test, after adding the HackerRank-style "Submit your solution?" dialog.
+- **Root cause:** the first click opened the dialog; the second click of the double-click landed on the dimmed backdrop now covering the button, and the backdrop closed the dialog on click. A double-click did nothing.
+- **Fix:** the dialog only closes with "Keep working" or Escape, never on a backdrop click. Focus starts on "Keep working", so a stray Enter doesn't submit either.
+- **Guarded by:** E2E double-click test (expects exactly one dialog), and a test that clicks outside the dialog and expects it to stay open.
+
 ---
 
 To check that the tests protect these fixes, two were deliberately broken during development: changing the tab-switch rule from `>` to `>=`, and making submit replay any `submissionId`. Four tests failed, then passed again once the code was restored. The same check was done for the multi-language change: removing `language` from the cached submission payload made the submitter test fail.

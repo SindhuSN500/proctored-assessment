@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiGet, openReviewer, startAssessment } from './helpers.js';
+import { apiGet, openReviewer, startAssessment, submitSolution } from './helpers.js';
 
 const editor = (page) => page.getByTestId('code-editor');
 const select = (page) => page.getByTestId('language-select');
@@ -38,7 +38,7 @@ test('defaults to Java, preserves code per language, and switching never resets 
   expect(after <= before).toBe(true);
   expect(after).not.toBe('15:00');
 
-  await page.getByTestId('submit').click();
+  await submitSolution(page);
   await expect(page.getByTestId('done')).toBeVisible();
 
   const { sessions } = await apiGet(request, baseURL, '/api/reviewer/sessions');
@@ -48,7 +48,8 @@ test('defaults to Java, preserves code per language, and switching never resets 
   expect(detail).toMatchObject({ language: 'python', code: 'print("python attempt")' });
   expect(detail.stats.languageSwitches).toBe(4);
   expect(detail.stats.pastes).toBe(0);
-  expect(detail.flags).toEqual([]);
+  // No camera in this test browser, so only the low-severity camera note may appear.
+  expect(detail.flags.map((f) => f.code).filter((c) => c !== 'camera_tracking_unavailable')).toEqual([]);
 
   await openReviewer(page, `/reviewer/sessions/${mine[0].id}`);
   await expect(page.getByTestId('code-language')).toHaveText('Python');

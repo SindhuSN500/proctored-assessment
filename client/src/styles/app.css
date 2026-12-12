@@ -149,3 +149,29 @@ button.primary { background: var(--brand); color: var(--brand-ink); border-color
 .tc-table pre { margin: 0; font: 12.5px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
 .vis-sample { background: #e7f6ef; color: var(--ok); }
 .vis-hidden { background: #f2f4f7; color: #475467; }
+
+/* HackerRank-style workspace: full-height split screen */
+.hr-panes { grid-template-columns: minmax(320px, 5fr) 7fr; height: calc(100vh - 215px); min-height: 560px; align-items: stretch; }
+.hr-panes > .card { margin-bottom: 0; }
+.hr-panes .question { overflow-y: auto; }
+.question-head { border-bottom: 1px solid var(--line); padding-bottom: 0.6rem; margin-bottom: 0.8rem; }
+.question-head h2 { margin-bottom: 0.2rem; }
+.hr-panes .editor-pane { display: flex; flex-direction: column; min-height: 0; }
+.hr-panes .editor { flex: 1; height: auto; min-height: 240px; }
+.toolbar-spacer { flex: 1; }
+.editor-toolbar button { padding: 0.35rem 0.7rem; font-size: 0.85rem; font-weight: 500; }
+button.danger { border-color: var(--bad); color: var(--bad); }
+.console { border: 1px solid var(--line); border-radius: 8px; margin-top: 0.7rem; background: #fafbfc; }
+.console-head { display: flex; align-items: center; gap: 1rem; border-bottom: 1px solid var(--line); padding: 0 0.6rem; }
+.console-title { font-weight: 700; font-size: 0.85rem; }
+.console-tabs { display: flex; }
+.console-tabs .tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 0.5rem 0.7rem; font-size: 0.85rem; color: var(--muted); }
+.console-tabs .tab.active { border-bottom-color: var(--brand); color: var(--ink); font-weight: 600; }
+.console-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; padding: 0.6rem; }
+.console-body pre { margin: 0.2rem 0 0; padding: 0.45rem 0.55rem; background: #fff; border: 1px solid var(--line); border-radius: 6px; font: 12.5px/1.45 var(--mono); max-height: 90px; overflow: auto; }
+.console-note { margin: 0 0.6rem 0.5rem; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(16, 24, 40, 0.45); display: grid; place-items: center; z-index: 50; }
+.modal { background: #fff; border-radius: 12px; padding: 1.4rem; width: min(440px, 92vw); box-shadow: 0 20px 50px rgba(0,0,0,0.25); }
+.modal h2 { margin-bottom: 0.5rem; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.1rem; }
+@media (max-width: 860px) { .hr-panes { height: auto; } .hr-panes .editor { min-height: 360px; } }

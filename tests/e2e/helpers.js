@@ -39,3 +39,9 @@ export async function openReviewer(page, path = '/reviewer') {
 
 export const apiGet = (request, baseURL, path) =>
   request.get(`${baseURL}${path}`, { headers: { 'x-reviewer-key': REVIEWER_KEY } }).then((r) => r.json());
+
+/** Manual submit: click Submit, then confirm in the dialog. */
+export async function submitSolution(page) {
+  await page.getByTestId('submit').click();
+  await page.getByTestId('confirm-submit-yes').click();
+}

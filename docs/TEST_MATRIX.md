@@ -79,6 +79,35 @@
 | TC-95 | F | Roster stays light | List sessions | Roster rows do not include the test cases | INT | ✅ |
 | TC-96 | F | Same tests for every language | Switch languages | Samples unchanged; reviewer table unchanged | E2E (languages), INT | ✅ |
 
+## Live camera tracking
+
+| ID | Type | Scenario | Steps | Expected | Coverage | Status |
+|---|---|---|---|---|---|---|
+| TC-101 | F | Detector runs on real video | Start with a camera (fake device in E2E) | Models load from `/models`; status bar leaves "starting"; webcam snapshots | E2E | ✅ |
+| TC-102 | F | No face | Leave the camera view for over 2s | "No face detected" for the candidate; "No face on camera" on the reviewer timeline | E2E (fake camera), UNIT:cameraTracker | ✅ |
+| TC-103 | F | Face missing >30s | Stay out of view 31s in total | `face_not_visible` (medium); exactly 30s is not flagged | UNIT:flags | ✅ |
+| TC-104 | F | Second person | Two faces in view for 1.5s | "More than one face"; `multiple_faces` (high) with the count | UNIT:cameraTracker, UNIT:flags, INT; real group image checked once by hand | ✅ |
+| TC-105 | F | Phone in view | Hold a phone up to the camera for 1s | "Phone detected"; `phone_detected` (high) with confidence | UNIT:cameraTracker, UNIT:flags, INT | ✅ logic / 🔲 manual with a real phone |
+| TC-106 | E | Blink / hand passes lens / one-frame misdetection | One frame with 0 faces or a phone | No event | UNIT:cameraTracker | ✅ |
+| TC-107 | E | No camera or permission denied | Deny camera access | "Camera check unavailable" shown; `camera_tracking_unavailable` (low); assessment continues | E2E, UNIT:cameraTracker, INT | ✅ |
+| TC-108 | S | Tampered camera events | Send `present` with count 2, unknown status, count 500 | Rejected by index | INT, UNIT:events | ✅ |
+| TC-109 | F | Tracking stops after submit / expiry | Submit | No further camera events (session also rejects them with 409) | INT (session_closed) | ✅ |
+| TC-110 | E | Return from another tab | Hide the tab for a minute, come back | Queued events sent when hidden; fresh snapshot on return | — | 🔲 Manual |
+| TC-111 | E | Poor lighting / phone half out of frame | Real camera in a dim room | May be missed: documented limitation | — | 🔲 Manual |
+
+## Workspace UI
+
+| ID | Type | Scenario | Steps | Expected | Coverage | Status |
+|---|---|---|---|---|---|---|
+| TC-120 | F | Confirm before submit | Click Submit | Dialog names the language and warns it's one-time; nothing sent yet | E2E | ✅ |
+| TC-121 | F | Back out of submit | "Keep working", or Escape | Dialog closes; editor still editable; session still in progress | E2E | ✅ |
+| TC-122 | E | Double-click Submit | Double-click | Exactly one dialog; one submission after confirming | E2E | ✅ |
+| TC-123 | E | Click outside the dialog | Click the backdrop | Dialog stays open (BUG-13) | E2E | ✅ |
+| TC-124 | F | Reset code | Edit Python, Reset once, then twice | First click only arms it; second restores Python starter code; Java draft untouched; no paste counted | E2E, UNIT:workspace | ✅ |
+| TC-125 | F | Test case console | Switch Sample 0 / Sample 1 tabs | Input and expected output shown; "not run here" note; no hidden data | E2E | ✅ |
+| TC-126 | F | Save indicator | Type in the editor | "Draft saved on this device" | E2E | ✅ |
+| TC-127 | E | Laptop screen 1366×768 | Open the workspace | Problem, editor, console and Submit visible without page scrolling | Screenshot check | ✅ |
+
 ## Server and security
 
 | ID | Type | Scenario | Expected | Coverage | Status |

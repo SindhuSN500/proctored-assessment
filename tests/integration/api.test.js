@@ -384,6 +384,37 @@ describe('multi-language submissions', () => {
   });
 });
 
+describe('live camera tracking telemetry', () => {
+  it('stores face and phone events, and the reviewer sees flags and stats', async () => {
+    const { token, sessionId } = await startedSession();
+    const res = await events(token, [
+      ev(EVENT_TYPES.FACE, 1000, { status: 'present', count: 1 }),
+      ev(EVENT_TYPES.FACE, 5000, { status: 'multiple', count: 2 }),
+      ev(EVENT_TYPES.FACE, 9000, { status: 'present', count: 1 }),
+      ev(EVENT_TYPES.PHONE, 12000, { status: 'visible', score: 0.77 }),
+      ev(EVENT_TYPES.PHONE, 16000, { status: 'gone' }),
+      ev(EVENT_TYPES.FACE, 20000, { status: 'present', count: 2 }), // contradictory: rejected
+    ]);
+    expect(res.body.accepted).toBe(5);
+    expect(res.body.rejected.map((r) => r.index)).toEqual([5]);
+
+    clock.advance(60_000);
+    const detail = (await reviewer(`/sessions/${sessionId}`)).body;
+    expect(detail.flags.map((f) => f.code)).toEqual(expect.arrayContaining(['phone_detected', 'multiple_faces']));
+    expect(detail.stats).toMatchObject({ cameraTracking: 'active', multipleFaceEvents: 1, phoneDetections: 1 });
+    const row = (await reviewer('/sessions')).body.sessions.find((s) => s.id === sessionId);
+    expect(row.flags.map((f) => f.code)).toEqual(expect.arrayContaining(['phone_detected', 'multiple_faces']));
+  });
+
+  it('records when camera tracking is unavailable', async () => {
+    const { token, sessionId } = await startedSession();
+    await events(token, [ev(EVENT_TYPES.FACE, 1000, { status: 'unavailable', reason: 'no_camera' })]);
+    const detail = (await reviewer(`/sessions/${sessionId}`)).body;
+    expect(detail.stats.cameraTracking).toBe('unavailable');
+    expect(detail.flags).toEqual([expect.objectContaining({ code: 'camera_tracking_unavailable', severity: 'low' })]);
+  });
+});
+
 describe('problem test cases', () => {
   const hidden = QUESTION.testCases.filter((t) => t.visibility === 'hidden');
 

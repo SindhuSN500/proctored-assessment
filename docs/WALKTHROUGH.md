@@ -12,7 +12,11 @@ The candidate gives name and email and must tick both monitoring consents. Press
 ### 2. Timed workspace (UC-02, UC-03, heartbeat)
 After *Start*, the server sets the deadline and returns it with its current time. The 15:00 countdown is corrected for any difference between the candidate's clock and the server's.
 
+The screen is split like a coding platform: the problem on the left, the editor on the right with a test-case console (Sample 0 / Sample 1) underneath and a Reset code button in the toolbar. Submitting asks for confirmation first.
+
 A dropdown above the editor offers **Java (default), Python, C, C++, JavaScript and C#**. Each language starts with starter code that reads the input as described, gets its own syntax highlighting, and keeps its own draft, so switching back and forth never loses work. Switching changes nothing about the session or the timer, and loading starter code is never counted as a paste. Here the candidate answered in Python. The statement includes two sample test cases; the problem's hidden test cases are never shown to the candidate.
+
+The status bar also shows the live camera check ("Face in view", "No face detected", "More than one face", "Phone detected"). It runs on the candidate's device about once a second.
 
 The status bar shows what is being recorded: tab switches, pastes (length only), snapshots (a webcam frame, or a synthetic frame if no camera), and connection state. The draft autosaves locally, so a refresh restores both the code and the true remaining time.
 

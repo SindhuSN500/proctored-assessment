@@ -1,4 +1,4 @@
-import { EVENT_TYPES, FLAG_THRESHOLDS } from '../../../shared/constants.js';
+import { EVENT_TYPES, FACE_STATUS, FLAG_THRESHOLDS, PHONE_STATUS } from '../../../shared/constants.js';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import { languageLabel } from '../../../shared/languages.js';
 
@@ -21,6 +21,17 @@ function describe(e) {
     }
     case EVENT_TYPES.SNAPSHOT:
       return { icon: '📷', label: `Snapshot (${e.data?.source ?? 'unknown'})`, tone: 'neutral', image: e.data?.image };
+    case EVENT_TYPES.FACE: {
+      const s = e.data?.status;
+      if (s === FACE_STATUS.PRESENT) return { icon: '🙂', label: 'Face in view', tone: 'neutral' };
+      if (s === FACE_STATUS.MISSING) return { icon: '⊘', label: 'No face on camera', tone: 'warn' };
+      if (s === FACE_STATUS.MULTIPLE) return { icon: '👥', label: `${e.data?.count ?? 'Several'} faces on camera`, tone: 'bad' };
+      return { icon: '⚠', label: `Camera tracking unavailable${e.data?.reason ? ` (${e.data.reason.replace('_', ' ')})` : ''}`, tone: 'warn' };
+    }
+    case EVENT_TYPES.PHONE:
+      return e.data?.status === PHONE_STATUS.VISIBLE
+        ? { icon: '📱', label: `Phone seen on camera${e.data?.score ? ` (${Math.round(e.data.score * 100)}% confidence)` : ''}`, tone: 'bad' }
+        : { icon: '📱', label: 'Phone no longer in view', tone: 'neutral' };
     case EVENT_TYPES.LANGUAGE:
       return { icon: '⇄', label: `Switched language: ${languageLabel(e.data?.from)} → ${languageLabel(e.data?.to)}`, tone: 'neutral' };
     case EVENT_TYPES.RESUMED:

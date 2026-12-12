@@ -1,4 +1,4 @@
-import { EVENT_TYPES, KNOWN_EVENT_TYPES, LIMITS } from '../../shared/constants.js';
+import { EVENT_TYPES, FACE_STATUS, KNOWN_EVENT_TYPES, LIMITS, PHONE_STATUS } from '../../shared/constants.js';
 import { isSupportedLanguage } from '../../shared/languages.js';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
@@ -47,6 +47,20 @@ function sanitizeData(type, data) {
     }
     case EVENT_TYPES.RESUMED:
       return { data: {} };
+    case EVENT_TYPES.FACE: {
+      if (!Object.values(FACE_STATUS).includes(data.status)) return { error: 'face_status needs a known status' };
+      const count = data.status === FACE_STATUS.UNAVAILABLE ? 0 : data.count;
+      if (!Number.isInteger(count) || count < 0 || count > 20) return { error: 'face count must be an integer from 0 to 20' };
+      const expected = { present: (n) => n === 1, missing: (n) => n === 0, multiple: (n) => n > 1, unavailable: () => true };
+      if (!expected[data.status](count)) return { error: 'face count does not match status' };
+      const reason = typeof data.reason === 'string' ? data.reason.slice(0, 40) : undefined;
+      return { data: { status: data.status, count, ...(reason && data.status === FACE_STATUS.UNAVAILABLE ? { reason } : {}) } };
+    }
+    case EVENT_TYPES.PHONE: {
+      if (!Object.values(PHONE_STATUS).includes(data.status)) return { error: 'phone_status needs a known status' };
+      const score = Number.isFinite(data.score) ? Math.min(1, Math.max(0, Math.round(data.score * 100) / 100)) : null;
+      return { data: { status: data.status, score } };
+    }
     case EVENT_TYPES.LANGUAGE: {
       if (!isSupportedLanguage(data.from) || !isSupportedLanguage(data.to) || data.from === data.to) {
         return { error: 'language_change needs two different supported languages in from/to' };

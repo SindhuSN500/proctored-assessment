@@ -61,7 +61,7 @@ export default function Onboarding() {
           <p className="muted small">During the assessment we record, and show to reviewers:</p>
           <label className="check">
             <input type="checkbox" name="webcam" checked={form.webcam} onChange={update('webcam')} />
-            Webcam snapshots every 30 seconds (a placeholder frame is used if no camera is available).
+            Webcam snapshots every 30 seconds, and a live camera check for your face and for mobile phones. The check runs on this device; only the results (e.g. "no face", "phone seen") are recorded. A placeholder frame is used if no camera is available.
           </label>
           <label className="check">
             <input type="checkbox" name="screen" checked={form.screen} onChange={update('screen')} />

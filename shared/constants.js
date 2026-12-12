@@ -13,6 +13,8 @@ export const EVENT_TYPES = Object.freeze({
   SNAPSHOT: 'snapshot_capture',
   RESUMED: 'session_resumed',
   LANGUAGE: 'language_change',
+  FACE: 'face_status', // camera: how many faces are visible
+  PHONE: 'phone_status', // camera: a mobile phone came into or left view
 });
 export const KNOWN_EVENT_TYPES = new Set(Object.values(EVENT_TYPES));
 
@@ -28,12 +30,30 @@ export const SUBMISSION_TIMING = Object.freeze({
   LATE: 'late',
 });
 
+// Live camera tracking (runs in the candidate's browser; only statuses are sent).
+export const FACE_STATUS = Object.freeze({
+  PRESENT: 'present', // exactly one face
+  MISSING: 'missing', // no face
+  MULTIPLE: 'multiple', // more than one face
+  UNAVAILABLE: 'unavailable', // no camera, or the detector could not start
+});
+export const PHONE_STATUS = Object.freeze({ VISIBLE: 'visible', GONE: 'gone' });
+export const CAMERA_TRACKING = Object.freeze({
+  CHECK_INTERVAL_MS: 1000, // pause between analyses of the live video
+  // A status must hold this long before it is reported, so a blink or a
+  // one-frame misdetection does not create an event.
+  CONFIRM_MS: { missing: 2000, multiple: 1500, present: 1000, phoneVisible: 1000, phoneGone: 2000 },
+  FACE_MIN_CONFIDENCE: 0.5,
+  PHONE_MIN_CONFIDENCE: 0.4,
+});
+
 // Reviewer heuristics (spec section 2, "Summary flags").
 export const FLAG_THRESHOLDS = Object.freeze({
   MAX_TAB_SWITCHES: 3, // more than this is flagged
   LARGE_PASTE_CHARS: 100, // more than this is flagged
   CLOCK_SKEW_MS: 2 * 60 * 1000, // client vs server timestamp disagreement
   LONG_ABSENCE_MS: 60 * 1000, // total time away from the tab
+  FACE_MISSING_MS: 30 * 1000, // total time with no face in view
 });
 
 export const LIMITS = Object.freeze({

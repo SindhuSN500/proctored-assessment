@@ -59,6 +59,16 @@ export default function ReviewerSession() {
               {stats.languageSwitches ? <span className="muted"> · switched {stats.languageSwitches}×</span> : null}
             </dd>
           </div>
+          <div>
+            <dt>Camera check</dt>
+            <dd data-testid="stat-camera">
+              {stats.cameraTracking === 'active'
+                ? `${secs(stats.faceMissingMs)} no face · ${stats.multipleFaceEvents ?? 0}× extra face · ${stats.phoneDetections ?? 0}× phone`
+                : stats.cameraTracking === 'unavailable'
+                  ? 'Unavailable'
+                  : 'Not reported'}
+            </dd>
+          </div>
           <div><dt>Tab switches</dt><dd data-testid="stat-tab-switches">{stats.tabSwitches ?? 0}</dd></div>
           <div><dt>Time away</dt><dd>{secs(stats.awayMs)}</dd></div>
           <div><dt>Pastes</dt><dd>{stats.pastes ?? 0} ({stats.largePastes ?? 0} large)</dd></div>

@@ -56,6 +56,7 @@ await candidate(page, B, 'Priya Sharma', 'priya@example.com', async (p) => {
 });
 await shot(page, '02-workspace');
 await page.getByTestId('submit').click();
+await page.getByTestId('confirm-submit-yes').click();
 await page.getByTestId('done').waitFor();
 await shot(page, '03-submitted');
 
@@ -66,6 +67,7 @@ await candidate(p2, B, 'Rapid Ravi', 'ravi@example.com', async (p) => {
   await p.getByTestId('language-select').selectOption('javascript');
   await p.getByTestId('code-editor').fill('function twoSum(nums, target) {\n  for (let i = 0; i < nums.length; i++)\n    for (let j = i + 1; j < nums.length; j++)\n      if (nums[i] + nums[j] === target) return [i, j];\n}\n');
   await p.getByTestId('submit').click();
+  await p.getByTestId('confirm-submit-yes').click();
   await p.getByTestId('done').waitFor();
 });
 const p3 = await (await browser.newContext()).newPage();

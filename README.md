@@ -1,6 +1,6 @@
 # Proctored Assessment Web App
 
-A timed, single-question coding assessment that records integrity telemetry (tab switches, pastes, periodic snapshots) and gives reviewers a dashboard to audit each attempt. Candidates can answer in **Java (default), Python, C, C++, JavaScript or C#**.
+A timed, single-question coding assessment that records integrity telemetry (tab switches, pastes, periodic snapshots) and gives reviewers a dashboard to audit each attempt. Candidates can answer in **Java (default), Python, C, C++, JavaScript or C#**, and a live camera check watches for a missing face, extra faces and mobile phones.
 
 | Candidate workspace | Reviewer audit |
 |---|---|
@@ -52,7 +52,7 @@ npm run test:all          # everything
 
 If you already have Chrome installed you can skip the Playwright download: `PW_CHROME_PATH=/path/to/chrome npm run test:e2e`.
 
-Current results: **215 Vitest tests** (158 unit, 57 integration) and **10 Playwright tests**, all passing. Coverage of server, shared and client logic modules: ~94% statements, ~90% branches.
+Current results: **244 Vitest tests** (185 unit, 59 integration) and **15 Playwright tests**, all passing. Coverage of server, shared and client logic modules: ~94% statements, ~90% branches.
 
 | Suite | File | What it proves |
 |---|---|---|
@@ -62,11 +62,12 @@ Current results: **215 Vitest tests** (158 unit, 57 integration) and **10 Playwr
 | Unit | `tests/unit/client-telemetry.test.js` | Onboarding validation, focus state machine under rapid switching, paste handling, telemetry queue (in-flight guard, retry, persistence) |
 | Unit | `tests/unit/submitter.test.js` | Local caching, backoff retry with a stable submission id, double-click sharing, 409 handling, language kept in the cached payload |
 | Unit | `tests/unit/languages.test.js` | The six languages, Java default, strict id validation, starter code, language-independent question |
+| Unit | `tests/unit/cameraTracker.test.js` | Live camera tracking: debounce (blinks and one-frame misdetections ignored), missing/extra faces, phone seen and gone, strictly increasing timestamps, "unavailable" reported once |
 | Unit | `tests/unit/problemTests.test.js` | Every problem test case (sample and hidden) follows the input format and constraints, has exactly one answer, and that answer matches the expected output (checked by a reference solution) |
 | Unit | `tests/unit/workspace.test.js` | Per-language drafts survive switching and refresh, starter code on first visit, tampered storage ignored; editor indentation rules |
 | Integration | `tests/integration/api.test.js` | Every endpoint over HTTP with an in-memory DB and a fake clock: UC-01 to UC-06, auth, payload tampering, concurrent submits, submissions in each language, language validation, auto-submit language, language-switch telemetry, hidden test cases never sent to candidates but returned to reviewers |
 | Integration | `tests/integration/migration.test.js` | An existing database without the `language` column is upgraded in place and old rows survive |
-| E2E | `tests/e2e/*.spec.js` | Real browser: blocked onboarding; **start → focus switch → paste → submit → reviewer view**; rapid switching; refresh resume; offline at 00:00 then reconnect (with the selected language); roster polling; language switching keeps drafts, timer and paste count; refresh keeps language; auto-indent; candidates see only sample test cases while reviewers see sample and hidden ones |
+| E2E | `tests/e2e/*.spec.js` | Real browser: blocked onboarding; **start → focus switch → paste → submit → reviewer view**; rapid switching; refresh resume; offline at 00:00 then reconnect (with the selected language); roster polling; language switching keeps drafts, timer and paste count; refresh keeps language; auto-indent; candidates see only sample test cases while reviewers see sample and hidden ones; live camera check on a real (fake-device) video stream reports "no face" and shows it to the reviewer; no-camera fallback; submit confirmation (cancel, Escape, double-click), reset code, sample test console |
 
 ## Architecture
 
@@ -81,7 +82,9 @@ server/
   db/              SQLite schema + repository (the only code that knows SQL)
 client/src/
   lib/             Framework-free logic: focus tracker, telemetry queue, submitter, paste, snapshot,
-                   workspace (per-language drafts), editorKeys (indentation), highlight
+                   workspace (per-language drafts), editorKeys (indentation), highlight,
+                   cameraTracker (debounced face/phone statuses), cameraDetector (on-device models)
+  public/models/   Face (BlazeFace) and object (CenterNet/COCO) model files, served by the app
   hooks/ pages/ components/   React UI
 tests/             unit/ integration/ e2e/
 ```
@@ -98,6 +101,16 @@ tests/             unit/ integration/ e2e/
 - **One question, six languages.** The problem uses stdin/stdout, so the statement, input/output format, constraints and samples are identical in every language. `shared/languages.js` is the single list of languages, used by the dropdown, the editor's highlighting and indentation, and the API's validation.
 - **Privacy by default.** Paste events record the length only, never the content. Tokens are stored as SHA-256 hashes.
 
+## Candidate workspace
+
+A coding-platform style screen, sized to fit a laptop without page scrolling:
+
+- **Split screen:** the problem (statement, input/output format, constraints, samples) scrolls on the left; the editor fills the right.
+- **Editor toolbar:** language dropdown, a "Draft saved on this device" indicator, and **Reset code**. Reset needs a second click within 4 seconds and only restores the starter code of the current language.
+- **Test case console** under the editor: one tab per sample test case (Sample 0, Sample 1) with input and expected output. It states plainly that code is not run here and that the submission is checked against these and hidden test cases. Hidden test data never reaches the browser.
+- **Submit confirmation:** "Submit your solution?" names the language being submitted and warns that you can submit only once. It closes only with "Keep working" or Escape (see BUG-13). Auto-submit at 00:00 skips it.
+- **No code execution** (a deliberate scope choice): there is no Run button and no automatic pass/fail. Reviewers check the code against the problem's test cases.
+
 ## Multi-language support
 
 - **Selection.** A dropdown above the editor offers Java (default), Python, C, C++, JavaScript and C#. It is disabled, like the editor, once the answer is submitted or time runs out.
@@ -110,6 +123,25 @@ tests/             unit/ integration/ e2e/
 - **No code execution.** The app does not run submitted code (it didn't before either), so there is no compiler or sandbox to extend.
 
 **Database change.** One nullable column, `sessions.language TEXT`, added by an idempotent migration (`server/db/database.js`, `COLUMN_MIGRATIONS`) that runs on startup. Existing databases are upgraded in place. Rows submitted before this change have `NULL` and are reported as JavaScript, the only language the app supported then.
+
+## Live camera tracking (faces and phones)
+
+While the assessment runs, the webcam video is analysed **on the candidate's device** about once a second using [Human](https://github.com/vladmandic/human) (MIT): BlazeFace for faces and CenterNet (trained on COCO, which includes the "cell phone" class) for phones. The model files (~4.8 MB) are served by this app from `client/public/models`, so nothing is downloaded from the internet during an exam, and the detector library is only loaded once an assessment with a working camera starts.
+
+| What | Reported when | Event | Reviewer flag |
+|---|---|---|---|
+| Face in view | exactly one face for 1s | `face_status: present` | none |
+| No face | no face for 2s | `face_status: missing` | `face_not_visible` (medium) when missing for **more than 30s in total** |
+| Extra person | 2+ faces for 1.5s | `face_status: multiple` (with count) | `multiple_faces` (high), every time |
+| Phone | a phone (≥40% confidence) for 1s | `phone_status: visible` (with confidence) | `phone_detected` (high), every time |
+| Phone put away | no phone for 2s after one was seen | `phone_status: gone` | none |
+| No camera / detector failed | once, at start | `face_status: unavailable` | `camera_tracking_unavailable` (low) |
+
+- **Debounced.** `client/src/lib/cameraTracker.js` only reports a status once it has held for its confirmation time, so blinking, a hand passing the lens or a one-frame misdetection creates no event. Each event is timestamped when the status *started*, so the reviewer's durations are accurate.
+- **Visible to the candidate.** The status bar shows "Face in view", "No face detected", "More than one face" or "Phone detected" live, so monitoring is transparent. The consent text on the first screen describes the check.
+- **Privacy.** Only statuses and counts are sent (plus the 30-second snapshots that already existed); the analysed frames never leave the browser.
+- **Reviewer view.** Timeline rows ("No face on camera", "2 faces on camera", "Phone seen on camera (82% confidence)"), a "Camera check" fact (seconds without a face, extra-face and phone counts), flag chips on the roster, and score penalties (phone −20, extra face −15, face missing >30s −10).
+- **Limitations.** Detection is probabilistic: poor lighting, an unusual angle or a phone mostly out of frame can be missed, and a phone-shaped object can occasionally be mistaken for one. Flags are prompts for the reviewer to look at the snapshots and timeline, not proof. Like all client-side telemetry, a determined candidate could tamper with it; "unavailable" and missing snapshots make that visible. It needs WebGL; on very old machines analysis is slower but still runs.
 
 ## Problem test cases
 
@@ -145,7 +177,7 @@ All responses are JSON. Errors look like `{ "error": { "code", "message", "detai
 
 `/start` and `/current` now return the question as `statement`, `inputFormat`, `outputFormat`, `constraints` and `samples` (sample test cases only), plus `languages` and `defaultLanguage`. The reviewer detail endpoint adds `problemTestCases` (sample and hidden). `language` is `null` until something is submitted; `currentLanguage` is the submitted language, or the last one selected (Java if none).
 
-Event types: `integrity_blur`, `integrity_focus`, `clipboard_paste` (`length`, `readable`), `snapshot_capture` (`image` data URL ≤ 80 KB, `source`), `session_resumed`, `language_change` (`from`, `to`: two different supported ids; informational, never flagged).
+Event types: `integrity_blur`, `integrity_focus`, `clipboard_paste` (`length`, `readable`), `snapshot_capture` (`image` data URL ≤ 80 KB, `source`), `session_resumed`, `language_change` (`from`, `to`: two different supported ids; informational, never flagged), `face_status` (`status`: present/missing/multiple/unavailable, `count`), `phone_status` (`status`: visible/gone, `score`).
 
 ### Flags and score
 
@@ -157,13 +189,18 @@ Event types: `integrity_blur`, `integrity_focus`, `clipboard_paste` (`length`, `
 | `long_absence` | total time away over 60s | medium |
 | `missing_snapshots` | fewer snapshots than expected (one interval of slack) | medium |
 | `clock_skew` | client and server timestamps disagree by over 2 min | medium |
+| `phone_detected` | a phone seen on camera (each time) | high |
+| `multiple_faces` | more than one face on camera (each time) | high |
+| `face_not_visible` | no face on camera for over 30s in total | medium |
+| `camera_tracking_unavailable` | no camera, or the detector could not start | low |
 | `corrupt_telemetry` | stored events that cannot be read | low |
 
-**Score** is an *integrity* score (100 = no concerns): minus 5 per tab switch, 15 per large paste, 10 for long absence, 20 for late, 2 per missing snapshot (up to 10), 10 for clock skew. It is a triage aid for reviewers, not a correctness grade of the code. **Flagged events** = tab switches + large pastes + unreadable events.
+**Score** is an *integrity* score (100 = no concerns): minus 5 per tab switch, 15 per large paste, 10 for long absence, 20 for late, 2 per missing snapshot (up to 10), 10 for clock skew, 20 per phone sighting, 15 per extra-face sighting, 10 if the face was missing for over 30s. It is a triage aid for reviewers, not a correctness grade of the code. **Flagged events** = tab switches + large pastes + unreadable events + phone sightings + extra-face sightings.
 
 ## Scope notes and known limitations
 
-- **Webcam:** a real camera frame is used if the browser grants access; otherwise a synthetic canvas frame is captured (allowed by the brief). "Screen monitoring" means tab focus and paste telemetry, not screen recording.
+- **Webcam:** a real camera frame is used if the browser grants access; otherwise a synthetic canvas frame is captured (allowed by the brief) and the live camera check reports itself as unavailable. "Screen monitoring" means tab focus and paste telemetry, not screen recording.
+- **Background tabs:** browsers slow down timers in hidden tabs, so periodic snapshots nearly stop while the candidate is on another tab. Queued events are sent the moment the tab is hidden, a fresh snapshot is taken when the candidate returns, and the gap shows up as `long_absence` / `missing_snapshots`.
 - **Reviewer auth** is a single shared key, enough for an internal tool demo. Production would use SSO with per-reviewer accounts and an audit log of who viewed what.
 - **No server-side auto-finalize.** If a candidate closes the tab and never returns, the session shows as *Expired* with no code. A next step would be periodic draft sync so the server can finalize the last draft at the deadline.
 - **No rate limiting** on `/start` or `/events`; add per-IP and per-token limits before real use.
@@ -174,6 +211,6 @@ Event types: `integrity_blur`, `integrity_focus`, `clipboard_paste` (`length`, `
 
 This project was built with **Claude (Anthropic)** in a single chat session, as permitted by the assignment's AI policy. The chat link is shared with the submission.
 
-- **How it was used:** Claude drafted the architecture, server and client code, all three test suites, the walkthrough screenshot script, and this documentation from the assignment brief. It also ran the tests and the browser flows in a sandbox and fixed the bugs listed in [docs/BUG_LOG.md](docs/BUG_LOG.md). In a follow-up in the same chat, Claude implemented the multi-language feature from the requirements list I gave it (language list, Java default, per-language drafts, backend validation and storage, reviewer display, tests and docs), switched the database driver to `node:sqlite` after `better-sqlite3` failed to install on Windows, and wrote the changes into my local copy. It then added the problem's sample and hidden test cases (an earlier attempt had added a panel where candidates wrote their own test cases; I asked for it to be replaced, since test cases should come with the problem).
+- **How it was used:** Claude drafted the architecture, server and client code, all three test suites, the walkthrough screenshot script, and this documentation from the assignment brief. It also ran the tests and the browser flows in a sandbox and fixed the bugs listed in [docs/BUG_LOG.md](docs/BUG_LOG.md). In a follow-up in the same chat, Claude implemented the multi-language feature from the requirements list I gave it (language list, Java default, per-language drafts, backend validation and storage, reviewer display, tests and docs), switched the database driver to `node:sqlite` after `better-sqlite3` failed to install on Windows, and wrote the changes into my local copy. It then added live face and phone tracking (on-device detection with the Human library) and a coding-platform style workspace (split screen, test case console, reset, submit confirmation) at my request, and the problem's sample and hidden test cases (an earlier attempt had added a panel where candidates wrote their own test cases; I asked for it to be replaced, since test cases should come with the problem).
 - **What I did:** I set up the Git repository under my own account and pushed it to GitHub. I applied the Windows compatibility changes to `package.json`, `server/index.js` and `playwright.config.js` with Claude's guidance, after it pointed out that the original scripts used Unix-only syntax. I asked for the multi-language feature with a written list of requirements, ran the install and test suite on my Windows machine, and reviewed the README, test matrix and bug log.
 - **Ownership:** I have read the code and can explain every module, the timing and idempotency design, and the tests.

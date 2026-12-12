@@ -70,6 +70,31 @@ describe('validateEvent', () => {
     expect(validateEvent({ ...base, type: EVENT_TYPES.LANGUAGE, data }).ok).toBe(false);
   });
 
+  it.each([
+    [{ status: 'present', count: 1 }, { status: 'present', count: 1 }],
+    [{ status: 'missing', count: 0 }, { status: 'missing', count: 0 }],
+    [{ status: 'multiple', count: 3 }, { status: 'multiple', count: 3 }],
+    [{ status: 'unavailable', reason: 'no_camera', count: 9 }, { status: 'unavailable', count: 0, reason: 'no_camera' }],
+  ])('accepts face status %j', (data, expected) => {
+    expect(validateEvent({ ...base, type: EVENT_TYPES.FACE, data }).event.data).toEqual(expected);
+  });
+
+  it.each([
+    ['unknown status', { status: 'blurry', count: 1 }],
+    ['count that contradicts the status', { status: 'present', count: 2 }],
+    ['multiple with one face', { status: 'multiple', count: 1 }],
+    ['fractional count', { status: 'multiple', count: 2.5 }],
+    ['absurd count', { status: 'multiple', count: 500 }],
+  ])('rejects a face status with %s', (_n, data) => {
+    expect(validateEvent({ ...base, type: EVENT_TYPES.FACE, data }).ok).toBe(false);
+  });
+
+  it('accepts phone status and clamps the confidence', () => {
+    expect(validateEvent({ ...base, type: EVENT_TYPES.PHONE, data: { status: 'visible', score: 1.7 } }).event.data).toEqual({ status: 'visible', score: 1 });
+    expect(validateEvent({ ...base, type: EVENT_TYPES.PHONE, data: { status: 'gone' } }).event.data).toEqual({ status: 'gone', score: null });
+    expect(validateEvent({ ...base, type: EVENT_TYPES.PHONE, data: { status: 'maybe' } }).ok).toBe(false);
+  });
+
   it('accepts a snapshot and coerces unknown sources to synthetic', () => {
     const r = validateEvent({ ...base, type: EVENT_TYPES.SNAPSHOT, data: { image: tinyJpeg, source: 'hacked' } });
     expect(r.event.data).toEqual({ image: tinyJpeg, source: 'synthetic' });

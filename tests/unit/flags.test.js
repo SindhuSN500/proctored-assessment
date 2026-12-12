@@ -89,4 +89,59 @@ describe('aggregateFlags', () => {
     const many = Array.from({ length: 40 }, (_, i) => ev(EVENT_TYPES.PASTE, i * 10, { length: 500 }));
     expect(aggregateFlags({ session: session(), events: many, nowMs: 0 }).integrityScore).toBe(0);
   });
+
+  describe('live camera tracking', () => {
+    const face = (at, status, count) => ev(EVENT_TYPES.FACE, at, { status, count });
+    const phone = (at, status, score = null) => ev(EVENT_TYPES.PHONE, at, { status, score });
+    const long = session({ submittedAt: T0 + 120 * S });
+
+    it('a candidate always in view gives no camera flags', () => {
+      const r = aggregateFlags({ session: long, events: [...snaps(4), face(1000, 'present', 1)], nowMs: 0 });
+      expect(r.flags).toEqual([]);
+      expect(r.stats).toMatchObject({ cameraTracking: 'active', faceMissingMs: 0, multipleFaceEvents: 0, phoneDetections: 0 });
+    });
+
+    it('30s without a face is fine, 31s is flagged', () => {
+      const out = (ms) => aggregateFlags({
+        session: long, nowMs: 0,
+        events: [...snaps(4), face(1000, 'present', 1), face(10 * S, 'missing', 0), face(10 * S + ms, 'present', 1)],
+      });
+      expect(codes(out(30 * S))).not.toContain('face_not_visible');
+      expect(codes(out(31 * S))).toContain('face_not_visible');
+      expect(out(31 * S).stats.faceMissingMs).toBe(31 * S);
+    });
+
+    it('counts a missing face that never came back until the session ended', () => {
+      const r = aggregateFlags({ session: long, events: [...snaps(4), face(80 * S, 'missing', 0)], nowMs: 0 });
+      expect(r.stats.faceMissingMs).toBe(40 * S);
+      expect(codes(r)).toContain('face_not_visible');
+    });
+
+    it('flags every appearance of a second face and a phone as high severity', () => {
+      const r = aggregateFlags({
+        session: long, nowMs: 0,
+        events: [
+          ...snaps(4), face(1000, 'present', 1), face(5 * S, 'multiple', 2), face(9 * S, 'present', 1),
+          phone(20 * S, 'visible', 0.82), phone(25 * S, 'gone'), phone(40 * S, 'visible', 0.6),
+        ],
+      });
+      expect(r.flags.filter((f) => f.severity === 'high').map((f) => f.code).sort()).toEqual(['multiple_faces', 'phone_detected']);
+      expect(r.flags.find((f) => f.code === 'phone_detected').message).toContain('2 time(s)');
+      expect(r.flags.find((f) => f.code === 'phone_detected').message).toContain('82%');
+      expect(r.stats).toMatchObject({ multipleFaceEvents: 1, phoneDetections: 2 });
+      expect(r.flaggedEventCount).toBe(3);
+      expect(r.integrityScore).toBe(100 - 2 * 20 - 15);
+    });
+
+    it('notes when tracking could not run, at low severity', () => {
+      const r = aggregateFlags({ session: long, events: [...snaps(4), face(1000, 'unavailable', 0)], nowMs: 0 });
+      expect(r.flags).toEqual([expect.objectContaining({ code: 'camera_tracking_unavailable', severity: 'low' })]);
+      expect(r.stats.cameraTracking).toBe('unavailable');
+      expect(r.integrityScore).toBe(100);
+    });
+
+    it('reports "not reported" for sessions from before camera tracking', () => {
+      expect(aggregateFlags({ session: long, events: snaps(4), nowMs: 0 }).stats.cameraTracking).toBe('not_reported');
+    });
+  });
 });

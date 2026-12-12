@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { EVENT_TYPES, SNAPSHOT_INTERVAL_MS } from '../../../shared/constants.js';
+import { CAMERA_TRACKING, EVENT_TYPES, FACE_STATUS, PHONE_STATUS, SNAPSHOT_INTERVAL_MS } from '../../../shared/constants.js';
 import { formatClock } from '../../../shared/timing.js';
-import { LANGUAGES } from '../../../shared/languages.js';
+import { languageLabel, LANGUAGES } from '../../../shared/languages.js';
 import CodeEditor from '../components/CodeEditor.jsx';
+import ConfirmSubmit from '../components/ConfirmSubmit.jsx';
+import SampleConsole from '../components/SampleConsole.jsx';
 import { useCountdown } from '../hooks/useCountdown.js';
 import { api } from '../lib/api.js';
 import { attachFocusListeners, createFocusTracker } from '../lib/focusTracker.js';
 import { pasteEventFrom } from '../lib/paste.js';
 import { captureFrame, openWebcam } from '../lib/snapshot.js';
+import { createCameraTracker } from '../lib/cameraTracker.js';
+import { createCameraDetector } from '../lib/cameraDetector.js';
 import { keys, safeStorage } from '../lib/storage.js';
 import { createSubmitter, SUBMIT_STATE } from '../lib/submitter.js';
 import { TelemetryQueue } from '../lib/telemetryQueue.js';
-import { codeFor, loadWorkspace, switchLanguage, withCode } from '../lib/workspace.js';
+import { codeFor, loadWorkspace, resetCode, switchLanguage, withCode } from '../lib/workspace.js';
 
 const SESSION_CACHE = 'pa.sessionCache';
 
@@ -23,6 +27,23 @@ const renderInlineCode = (text) =>
   text.split(/(`[^`]+`)/g).map((part, i) => (part.startsWith('`') ? <code key={i}>{part.slice(1, -1)}</code> : part));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Tells the candidate, live, what the camera check currently sees. */
+function CameraStatus({ status }) {
+  const face = {
+    starting: { text: 'Camera check starting…', tone: '' },
+    [FACE_STATUS.PRESENT]: { text: 'Face in view', tone: 'ok' },
+    [FACE_STATUS.MISSING]: { text: 'No face detected', tone: 'bad' },
+    [FACE_STATUS.MULTIPLE]: { text: 'More than one face', tone: 'bad' },
+    [FACE_STATUS.UNAVAILABLE]: { text: 'Camera check unavailable', tone: '' },
+  }[status.face] ?? { text: '', tone: '' };
+  return (
+    <>
+      <span className={`dot ${face.tone}`} data-testid="camera-status">{face.text}</span>
+      {status.phone && <span className="dot bad" data-testid="phone-status">Phone detected</span>}
+    </>
+  );
+}
+
 export default function Assessment() {
   const navigate = useNavigate();
   const token = safeStorage.get(keys.token);
@@ -32,11 +53,18 @@ export default function Assessment() {
   const [loadError, setLoadError] = useState('');
   const [workspace, setWorkspace] = useState(null); // { language, drafts } — see lib/workspace.js
   const [locked, setLocked] = useState(false);
+  const [confirming, setConfirming] = useState(false); // submit confirmation dialog open
+  const [resetArmed, setResetArmed] = useState(false); // "Reset code" asks once before acting
+  const [savedAt, setSavedAt] = useState(null);
+  const lockedRef = useRef(false);
+  lockedRef.current = locked;
   const [submit, setSubmit] = useState({ state: SUBMIT_STATE.IDLE });
   const [online, setOnline] = useState(() => navigator.onLine);
   const [counts, setCounts] = useState({ blur: 0, paste: 0, snapshot: 0 });
   const [lastFrame, setLastFrame] = useState(null);
   const [camOn, setCamOn] = useState(false);
+  // Live tracking status shown to the candidate: face = 'starting' | FACE_STATUS value; phone = visible?
+  const [camStatus, setCamStatus] = useState({ face: 'starting', phone: false });
 
   const queueRef = useRef(null);
   const recordRef = useRef(null);
@@ -100,6 +128,8 @@ export default function Assessment() {
       if (!e) return;
       if (e.type === EVENT_TYPES.BLUR) setCounts((c) => ({ ...c, blur: c.blur + 1 }));
       if (e.type === EVENT_TYPES.PASTE) setCounts((c) => ({ ...c, paste: c.paste + 1 }));
+      if (e.type === EVENT_TYPES.FACE) setCamStatus((c) => ({ ...c, face: e.data.status }));
+      if (e.type === EVENT_TYPES.PHONE) setCamStatus((c) => ({ ...c, phone: e.data.status === PHONE_STATUS.VISIBLE }));
       if (e.type === EVENT_TYPES.SNAPSHOT) {
         setCounts((c) => ({ ...c, snapshot: c.snapshot + 1 }));
         setLastFrame(e.data.image);
@@ -150,18 +180,59 @@ export default function Assessment() {
     let frameNo = 0;
     let stream = null;
     let disposed = false;
-    openWebcam().then((s) => {
+    let trackTimer = null;
+    // Live face/phone tracking: analyses the webcam about once a second on this
+    // device and records only status changes (see lib/cameraTracker.js).
+    const camera = createCameraTracker({ emit: record });
+    openWebcam().then(async (s) => {
       if (disposed) return s?.getTracks().forEach((t) => t.stop());
-      if (s && videoRef.current) {
-        stream = s;
-        videoRef.current.srcObject = s;
-        setCamOn(true);
+      if (!s || !videoRef.current) {
+        camera.markUnavailable('no_camera');
+        return undefined;
       }
+      stream = s;
+      videoRef.current.srcObject = s;
+      setCamOn(true);
+
+      let detector;
+      try {
+        detector = await createCameraDetector();
+      } catch {
+        if (!disposed) camera.markUnavailable('detector_failed');
+        return undefined;
+      }
+      const analyse = async () => {
+        if (disposed || lockedRef.current) return; // stops once submitted or expired
+        const video = videoRef.current;
+        if (video && video.readyState >= 2) {
+          try {
+            camera.update(await detector.analyze(video));
+          } catch {
+            /* skip a frame that could not be analysed */
+          }
+        }
+        if (!disposed) trackTimer = setTimeout(analyse, CAMERA_TRACKING.CHECK_INTERVAL_MS);
+      };
+      analyse();
       return undefined;
     });
     const snap = () => record(captureFrame({ video: videoRef.current, label: session.name, frameNo: ++frameNo }));
     const firstSnap = setTimeout(snap, 1500);
     const snapTimer = setInterval(snap, SNAPSHOT_INTERVAL_MS);
+    // Browsers throttle timers in background tabs, so periodic snapshots and
+    // uploads nearly stop while the candidate is away. Send what is queued the
+    // moment the tab is hidden, and take a fresh snapshot as soon as they return.
+    let lastReturnSnap = 0;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        queue.flush();
+      } else if (Date.now() - lastReturnSnap > 5000) {
+        lastReturnSnap = Date.now();
+        snap();
+        queue.flush();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       disposed = true;
@@ -172,6 +243,8 @@ export default function Assessment() {
       clearInterval(flushTimer);
       clearTimeout(firstSnap);
       clearInterval(snapTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearTimeout(trackTimer);
       submitter.dispose();
       stream?.getTracks().forEach((t) => t.stop());
     };
@@ -179,8 +252,27 @@ export default function Assessment() {
 
   // Autosave every language's draft locally so a refresh never loses work.
   useEffect(() => {
-    if (session && workspace && !locked) safeStorage.set(keys.workspace(session.sessionId), workspace);
+    if (session && workspace && !locked) {
+      safeStorage.set(keys.workspace(session.sessionId), workspace);
+      setSavedAt(Date.now());
+    }
   }, [workspace, session, locked]);
+
+  // "Reset code" needs a second click within 4s, so one stray click can't wipe a draft.
+  useEffect(() => {
+    if (!resetArmed) return undefined;
+    const t = setTimeout(() => setResetArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [resetArmed]);
+  const onReset = () => {
+    if (locked) return;
+    if (!resetArmed) {
+      setResetArmed(true);
+      return;
+    }
+    setResetArmed(false);
+    setWorkspace((ws) => resetCode(ws));
+  };
 
   const onCodeChange = (next) => setWorkspace((ws) => withCode(ws, next));
 
@@ -196,6 +288,7 @@ export default function Assessment() {
   const doSubmit = useCallback(async (reason) => {
     if (submittingRef.current || !submitterRef.current) return; // UC-05 client-side guard
     submittingRef.current = true;
+    setConfirming(false);
     setLocked(true);
     // Get queued telemetry to the server before the session closes, but never block on it.
     await Promise.race([queueRef.current?.drain(), sleep(3000)]);
@@ -228,6 +321,7 @@ export default function Assessment() {
           <span>Pastes: <b>{counts.paste}</b></span>
           <span>Snapshots: <b>{counts.snapshot}</b></span>
           <span className={`dot ${online ? 'ok' : 'bad'}`}>{online ? 'Online' : 'Offline'}</span>
+          <CameraStatus status={camStatus} />
         </div>
         <div className="cam" title={camOn ? 'Webcam on' : 'Synthetic frames (no webcam)'}>
           <video ref={videoRef} autoPlay muted playsInline style={{ display: camOn ? 'block' : 'none' }} />
@@ -249,9 +343,12 @@ export default function Assessment() {
         <div className="alert info" role="status">Time is up. Your answer is being submitted automatically.</div>
       )}
 
-      <div className="panes">
-        <article className="card question">
-          <h2>{q.title}</h2>
+      <div className="panes hr-panes">
+        <article className="card question" data-testid="problem-panel">
+          <div className="question-head">
+            <h2>{q.title}</h2>
+            <span className="muted small">Single question · 15 minutes · any of {LANGUAGES.length} languages</span>
+          </div>
           <p className="prompt">{renderInlineCode(q.statement ?? q.prompt ?? '')}</p>
           <h3>Input format</h3>
           <ul className="spec">{(q.inputFormat ?? []).map((line) => <li key={line}>{renderInlineCode(line)}</li>)}</ul>
@@ -261,7 +358,7 @@ export default function Assessment() {
           <ul className="spec">{(q.constraints ?? []).map((line) => <li key={line}>{line}</li>)}</ul>
           {(q.samples ?? []).map((sample, i) => (
             <div className="sample" key={sample.input}>
-              <h3>Sample {i + 1}</h3>
+              <h3>Sample {i}</h3>
               <div className="sample-io">
                 <div><span className="muted small">Input</span><pre>{sample.input}</pre></div>
                 <div><span className="muted small">Output</span><pre>{sample.output}</pre></div>
@@ -269,7 +366,7 @@ export default function Assessment() {
               {sample.explanation && <p className="muted small">{sample.explanation}</p>}
             </div>
           ))}
-          <p className="muted small">The problem is the same in every language: read from standard input, write to standard output. Your draft is saved on this device as you type, separately for each language.</p>
+          <p className="muted small">The problem is the same in every language: read from standard input, write to standard output.</p>
         </article>
         <div className="card editor-pane">
           <div className="editor-toolbar">
@@ -277,16 +374,31 @@ export default function Assessment() {
             <select id="language-select" data-testid="language-select" value={language} onChange={onLanguageChange} disabled={locked}>
               {LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select>
+            <span className="toolbar-spacer" />
+            <span className="muted small" data-testid="save-status">
+              {locked ? 'Editor locked' : savedAt ? 'Draft saved on this device' : ''}
+            </span>
+            <button type="button" className={resetArmed ? 'danger' : ''} onClick={onReset} disabled={locked} data-testid="reset-code">
+              {resetArmed ? 'Click again to reset' : 'Reset code'}
+            </button>
           </div>
           <CodeEditor value={code} onChange={onCodeChange} onPaste={onPaste} disabled={locked} language={language} />
+          <SampleConsole samples={q.samples ?? []} />
           <div className="actions">
-            <span className="muted small">{locked ? 'Editor locked.' : 'You can submit once. This cannot be undone.'}</span>
-            <button className="primary" type="button" onClick={() => doSubmit('manual')} disabled={locked} data-testid="submit">
+            <span className="muted small">{locked ? 'Your answer has been submitted or time is up.' : 'You can submit once. This cannot be undone.'}</span>
+            <button className="primary" type="button" onClick={() => setConfirming(true)} disabled={locked} data-testid="submit">
               {submit.state === SUBMIT_STATE.SENDING ? 'Submitting…' : 'Submit solution'}
             </button>
           </div>
         </div>
       </div>
+      {confirming && !locked && (
+        <ConfirmSubmit
+          languageLabel={languageLabel(language)}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => doSubmit('manual')}
+        />
+      )}
     </div>
   );
 }
