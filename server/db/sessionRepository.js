@@ -8,8 +8,8 @@ import { transaction } from './database.js';
 export function createSessionRepository(db) {
   const stmt = {
     insertSession: db.prepare(`
-      INSERT INTO sessions (id, token_hash, candidate_name, candidate_email, consent_at, question_id, started_at, expires_at)
-      VALUES (@id, @tokenHash, @name, @email, @consentAt, @questionId, @startedAt, @expiresAt)`),
+      INSERT INTO sessions (id, token_hash, candidate_name, candidate_email, consent_at, question_id, question_json, started_at, expires_at)
+      VALUES (@id, @tokenHash, @name, @email, @consentAt, @questionId, @questionJson, @startedAt, @expiresAt)`),
     byId: db.prepare('SELECT * FROM sessions WHERE id = ?'),
     byTokenHash: db.prepare('SELECT * FROM sessions WHERE token_hash = ?'),
     openByEmail: db.prepare(`
@@ -84,5 +84,6 @@ function toSession(row) {
     submissionTiming: row.submission_timing,
     code: row.code,
     language: row.language ?? null,
+    question: row.question_json ? JSON.parse(row.question_json) : null,
   };
 }

@@ -1,7 +1,7 @@
 import { EVENT_TYPES } from '../../../shared/constants.js';
 
-const W = 160;
-const H = 120;
+const W = 320; // big enough to see who is on camera when the reviewer opens it
+const H = 240;
 
 /**
  * Tries to open the webcam. Returns a MediaStream or null; never throws, since
@@ -19,14 +19,22 @@ export async function openWebcam(timeoutMs = 8000) {
   }
 }
 
+const TRIGGER_TEXT = {
+  multiple_faces: (faces) => `${faces ?? 2}+ FACES ON CAMERA`,
+  phone_detected: () => 'PHONE DETECTED',
+  face_missing: () => 'NO FACE ON CAMERA',
+  returned: () => 'RETURNED TO THE TEST',
+};
+
 /**
- * Captures one small JPEG frame: from the live <video> if a webcam is on,
- * otherwise a synthetic "MOCK CAPTURE" canvas frame (initials + frame number).
- * Every frame is stamped with the capture time and the first 8 characters of
- * the session id, both drawn on the image and sent as data, so the server can
- * check the snapshot belongs to the session that uploads it.
+ * Captures one JPEG frame: from the live <video> if a webcam is on, otherwise a
+ * synthetic "MOCK CAPTURE" canvas frame. Every frame is stamped with the
+ * capture time and the first 8 characters of the session id, drawn on the
+ * image and sent as data, so the server can check it belongs to the session.
+ * `trigger` marks an evidence snapshot (taken because of a camera problem) and
+ * is drawn as a red banner; `faces` is the face count the camera check saw.
  */
-export function captureFrame({ video, label, frameNo, sessionId = '', now = Date.now() }) {
+export function captureFrame({ video, label, frameNo, sessionId = '', trigger, faces, now = Date.now() }) {
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -46,29 +54,39 @@ export function captureFrame({ video, label, frameNo, sessionId = '', now = Date
     ctx.fillRect(0, 0, W, H);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fde047';
-    ctx.font = 'bold 12px system-ui, sans-serif';
-    ctx.fillText('MOCK CAPTURE', W / 2, 22);
+    ctx.font = 'bold 22px system-ui, sans-serif';
+    ctx.fillText('MOCK CAPTURE', W / 2, 52);
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.font = 'bold 28px system-ui, sans-serif';
-    ctx.fillText(label.slice(0, 2).toUpperCase(), W / 2, 62);
-    ctx.font = '10px monospace';
-    ctx.fillText(`no camera · frame #${frameNo}`, W / 2, 82);
+    ctx.font = 'bold 52px system-ui, sans-serif';
+    ctx.fillText(label.slice(0, 2).toUpperCase(), W / 2, 128);
+    ctx.font = '16px monospace';
+    ctx.fillText(`no camera \u00b7 frame #${frameNo}`, W / 2, 166);
+  }
+  if (trigger && TRIGGER_TEXT[trigger]) {
+    ctx.fillStyle = trigger === 'returned' ? 'rgba(37,99,235,0.85)' : 'rgba(220,38,38,0.88)';
+    ctx.fillRect(0, 0, W, 28);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(TRIGGER_TEXT[trigger](faces), W / 2, 19);
   }
   // Stamp: capture time and session, on a dark strip so it is readable on any frame.
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  ctx.fillRect(0, H - 16, W, 16);
+  ctx.fillRect(0, H - 24, W, 24);
   ctx.fillStyle = '#fff';
-  ctx.font = '9px monospace';
+  ctx.font = '13px monospace';
   ctx.textAlign = 'left';
-  ctx.fillText(`${new Date(now).toLocaleTimeString()}  ${session}`, 4, H - 5);
-  ctx.fillStyle = '#e11d48';
-  ctx.beginPath();
-  ctx.arc(10, 10, 4, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.fillText(`${new Date(now).toLocaleTimeString()}  session ${session}`, 8, H - 8);
 
   return {
     type: EVENT_TYPES.SNAPSHOT,
     ts: now,
-    data: { image: canvas.toDataURL('image/jpeg', 0.6), source, ...(session ? { session } : {}) },
+    data: {
+      image: canvas.toDataURL('image/jpeg', 0.7),
+      source,
+      ...(session ? { session } : {}),
+      ...(trigger ? { trigger } : {}),
+      ...(Number.isInteger(faces) ? { faces } : {}),
+    },
   };
 }

@@ -11,11 +11,12 @@ import { newId } from './ids.js';
  * - A 409 means the session is closed: the queue stops accepting events.
  */
 export class TelemetryQueue {
-  constructor({ send, store, storageKey, maxBatch = 50 }) {
+  constructor({ send, store, storageKey, maxBatch = 50, maxBatchBytes = 1_500_000 }) {
     this.send = send;
     this.store = store;
     this.storageKey = storageKey;
     this.maxBatch = maxBatch;
+    this.maxBatchBytes = maxBatchBytes; // stays under the server's 2 MB request limit even with many snapshots
     this.pending = store?.get(storageKey, []) ?? [];
     if (!Array.isArray(this.pending)) this.pending = [];
     this.inFlight = null;
@@ -35,12 +36,25 @@ export class TelemetryQueue {
     return this.pending.length;
   }
 
+  /** The oldest events that fit in one request: at most maxBatch events and maxBatchBytes (always at least one). */
+  nextBatch() {
+    const batch = [];
+    let bytes = 0;
+    for (const e of this.pending) {
+      const size = JSON.stringify(e).length;
+      if (batch.length && (batch.length >= this.maxBatch || bytes + size > this.maxBatchBytes)) break;
+      batch.push(e);
+      bytes += size;
+    }
+    return batch;
+  }
+
   /** Sends queued events. Safe to call as often as you like. */
   flush() {
     if (this.inFlight) return this.inFlight;
     if (this.closed || this.pending.length === 0) return Promise.resolve({ sent: 0 });
 
-    const batch = this.pending.slice(0, this.maxBatch);
+    const batch = this.nextBatch();
     this.inFlight = (async () => {
       try {
         const res = await this.send(batch);

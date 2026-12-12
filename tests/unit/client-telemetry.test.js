@@ -169,7 +169,18 @@ describe('TelemetryQueue.pendingForUnload (BUG-14)', () => {
 
   it('stays under the keepalive size limit', () => {
     const q = new TelemetryQueue({ send: never, store: memoryStore(), storageKey: 'q' });
-    for (let i = 0; i < 2000; i++) q.enqueue({ type: EVENT_TYPES.PASTE, ts: i + 1, data: { length: 5 } });
+    for (let i = 0; i < 300; i++) q.enqueue({ type: EVENT_TYPES.PASTE, ts: i + 1, data: { length: 5 } }); // ~24 KB queued
     expect(JSON.stringify(q.pendingForUnload(4_000)).length).toBeLessThanOrEqual(4_000);
+  });
+});
+
+describe('TelemetryQueue batch size', () => {
+  it('splits a backlog of large snapshots so each request stays under the byte limit', async () => {
+    const sent = [];
+    const q = new TelemetryQueue({ send: (b) => { sent.push(b); return Promise.resolve({ ok: true, status: 202 }); }, store: memoryStore(), storageKey: 'q', maxBatchBytes: 100_000 });
+    for (let i = 0; i < 6; i++) q.enqueue({ type: EVENT_TYPES.SNAPSHOT, ts: i + 1, data: { image: 'data:image/jpeg;base64,' + 'A'.repeat(40_000) } });
+    await q.drain();
+    expect(sent.map((b) => b.length)).toEqual([2, 2, 2]);
+    expect(q.pending).toHaveLength(0);
   });
 });

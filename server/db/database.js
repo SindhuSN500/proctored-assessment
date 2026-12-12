@@ -30,6 +30,14 @@ const MIGRATIONS = [
      UNIQUE (session_id, client_event_id)
    )`,
   `CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, client_ts)`,
+  // Question bank (reviewers add questions; one is picked at random per attempt).
+  `CREATE TABLE IF NOT EXISTS questions (
+     id         TEXT PRIMARY KEY,
+     data       TEXT NOT NULL,
+     active     INTEGER NOT NULL DEFAULT 1,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   )`,
 ];
 
 /**
@@ -37,7 +45,12 @@ const MIGRATIONS = [
  * `language` arrived with multi-language support; rows written before it stay
  * NULL and are read as the legacy language (see shared/languages.js).
  */
-const COLUMN_MIGRATIONS = [{ table: 'sessions', column: 'language', definition: 'TEXT' }];
+const COLUMN_MIGRATIONS = [
+  { table: 'sessions', column: 'language', definition: 'TEXT' },
+  // Copy of the question as the candidate got it, so later edits never change a past attempt.
+  // NULL on rows from before the question bank: those all used the built-in question.
+  { table: 'sessions', column: 'question_json', definition: 'TEXT' },
+];
 
 function ensureColumns(db) {
   for (const { table, column, definition } of COLUMN_MIGRATIONS) {

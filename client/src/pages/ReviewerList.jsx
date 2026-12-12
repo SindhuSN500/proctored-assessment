@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FlagChip, scoreClass, StatusTag } from '../components/StatusTag.jsx';
 import { ReviewerKeyForm, useReviewerKey } from '../components/ReviewerGate.jsx';
+import ReviewerNav from '../components/ReviewerNav.jsx';
 import { api } from '../lib/api.js';
 import { languageLabel } from '../../../shared/languages.js';
 
@@ -39,6 +40,7 @@ export default function ReviewerList() {
 
   return (
     <section className="card">
+      <ReviewerNav />
       <div className="row-between">
         <h1>Candidate attempts</h1>
         <div className="filters">
@@ -61,9 +63,13 @@ export default function ReviewerList() {
             <tr>
               <th>Candidate</th>
               <th>Status</th>
+              <th>Question</th>
               <th>Language</th>
               <th>Started</th>
               <th title="Integrity score, 100 = no concerns">Score</th>
+              <th title="Times the candidate left the test">Tab switches</th>
+              <th>Pastes</th>
+              <th title="Snapshots received (one every 30 s)">Snapshots</th>
               <th title="Tab switches + large pastes + unreadable events">Flagged events</th>
               <th>Flags</th>
             </tr>
@@ -76,11 +82,17 @@ export default function ReviewerList() {
                   <div className="muted small">{s.email}</div>
                 </td>
                 <td><StatusTag status={s.status} /></td>
+                <td className="small" data-testid="roster-question">{s.question?.title ?? '—'}</td>
                 <td data-testid="roster-language">
                   {s.language ? languageLabel(s.language) : <span className="muted">{languageLabel(s.currentLanguage)} (selected)</span>}
                 </td>
                 <td className="small">{new Date(s.startedAt).toLocaleString()}</td>
                 <td><span className={`score ${scoreClass(s.score)}`}>{s.score}</span></td>
+                <td data-testid="roster-switches">{s.tabSwitches ?? 0}</td>
+                <td data-testid="roster-pastes">{s.pastes ?? 0}</td>
+                <td data-testid="roster-snapshots">
+                  <Link to={`/reviewer/sessions/${s.id}#snapshots`} aria-label={`${s.snapshots ?? 0} snapshots of ${s.name}, open gallery`}>{s.snapshots ?? 0}</Link>
+                </td>
                 <td className={s.flaggedEventCount ? 'strong' : 'muted'}>{s.flaggedEventCount}</td>
                 <td>{s.flags.length ? s.flags.map((f) => <FlagChip key={f.code} code={f.code} severity={f.severity} />) : <span className="muted small">none</span>}</td>
               </tr>

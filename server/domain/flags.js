@@ -133,7 +133,11 @@ export function aggregateFlags({ session, events, nowMs }) {
   }
 
   // Events a reviewer would count as individually suspicious.
-  const flaggedEventCount = blurs.length + largePastes.length + corrupt.length + phones.length + multipleFaces.length;
+  // A stretch without a face counts once it lasts FACE_MISSING_EVENT_MS (a glance away does not).
+  const longFaceMissing = missingFace.filter((i) => i.end - i.start >= FLAG_THRESHOLDS.FACE_MISSING_EVENT_MS);
+  const flaggedEventCount =
+    blurs.length + largePastes.length + corrupt.length + phones.length + multipleFaces.length + longFaceMissing.length;
+  const evidenceSnapshots = snapshots.filter((e) => e.data?.trigger && e.data.trigger !== 'returned').length;
 
   const penalty =
     blurs.length * 5 +
@@ -163,6 +167,8 @@ export function aggregateFlags({ session, events, nowMs }) {
       faceMissingMs,
       multipleFaceEvents: multipleFaces.length,
       phoneDetections: phones.length,
+      faceMissingEvents: longFaceMissing.length,
+      evidenceSnapshots,
     },
     /** Language the candidate last switched to, for sessions that are not submitted yet. */
     lastSelectedLanguage: languageSwitches.at(-1)?.data?.to ?? null,

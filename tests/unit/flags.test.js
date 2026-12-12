@@ -143,5 +143,35 @@ describe('aggregateFlags', () => {
     it('reports "not reported" for sessions from before camera tracking', () => {
       expect(aggregateFlags({ session: long, events: snaps(4), nowMs: 0 }).stats.cameraTracking).toBe('not_reported');
     });
+
+    it('each extra face and each phone sighting is a flagged event', () => {
+      const events = [
+        ...snaps(4), face(1000, 'present', 1),
+        face(5 * S, 'multiple', 2), face(8 * S, 'present', 1),
+        face(20 * S, 'multiple', 3), face(25 * S, 'present', 1),
+        phone(30 * S, 'visible', 0.8), phone(33 * S, 'gone'),
+      ];
+      const r = aggregateFlags({ session: long, events, nowMs: 0 });
+      expect(r.flaggedEventCount).toBe(3);
+      expect(r.flags.find((f) => f.code === 'multiple_faces').message).toContain('2 time(s) (up to 3)');
+    });
+
+    it('a stretch without a face counts as a flagged event only once it lasts 10 s', () => {
+      const short = [face(1000, 'present', 1), face(10 * S, 'missing', 0), face(19 * S, 'present', 1)]; // 9 s
+      const longer = [face(1000, 'present', 1), face(10 * S, 'missing', 0), face(20 * S, 'present', 1)]; // 10 s
+      expect(aggregateFlags({ session: long, events: [...snaps(4), ...short], nowMs: 0 }).flaggedEventCount).toBe(0);
+      const r = aggregateFlags({ session: long, events: [...snaps(4), ...longer], nowMs: 0 });
+      expect(r.flaggedEventCount).toBe(1);
+      expect(r.stats.faceMissingEvents).toBe(1);
+    });
+
+    it('counts evidence snapshots, but not the ones taken on returning to the tab', () => {
+      const events = [
+        ...snaps(2),
+        ev(EVENT_TYPES.SNAPSHOT, 40 * S, { source: 'webcam', trigger: 'multiple_faces', faces: 2 }),
+        ev(EVENT_TYPES.SNAPSHOT, 50 * S, { source: 'webcam', trigger: 'returned' }),
+      ];
+      expect(aggregateFlags({ session: long, events, nowMs: 0 }).stats.evidenceSnapshots).toBe(1);
+    });
   });
 });

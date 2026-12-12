@@ -155,3 +155,37 @@
 | TC-140 | E | Submit payload | Submit with unsent events | Events included in the payload and kept for retries | UNIT:submitter | ✅ |
 | TC-141 | E | Real tab switch in a desktop browser | Switch to another tab with Ctrl+Tab and back | Warning shown; switch counted | Manual (synthetic events in E2E; real switching can't be driven headless) | ⬜ manual |
 
+## Camera evidence and accessible snapshots
+
+| ID | Type | Scenario | Steps | Expected | Coverage | Status |
+|---|---|---|---|---|---|---|
+| TC-142 | F | Second face on camera | Two faces for 1.5 s | `face_status: multiple` event, `multiple_faces` high flag, evidence snapshot with `trigger: multiple_faces` and face count, warning dialog for the candidate | UNIT:cameraTracker, INT | ✅ |
+| TC-143 | F | Phone on camera | Phone seen for 1 s | `phone_detected` flag, evidence snapshot, warning dialog | UNIT:cameraTracker, UNIT:flags | ✅ |
+| TC-144 | F | No face (real detector) | Fake camera with no face | Evidence snapshot with `trigger: face_missing`, `faces: 0`; reviewer gallery shows "No face" | E2E (fake camera) | ✅ |
+| TC-145 | E | Evidence rate limit | Same problem repeatedly | At most one evidence snapshot per kind every 10 s; kinds limited separately | UNIT:cameraTracker | ✅ |
+| TC-146 | E | Flagged events from the camera | 2 extra-face episodes + 1 phone | Flagged events = 3 | UNIT:flags | ✅ |
+| TC-147 | E | Short vs long face absence | 9 s and 10 s without a face | 9 s: not a flagged event; 10 s: one | UNIT:flags | ✅ |
+| TC-148 | E | Tampered snapshot details | Unknown trigger, negative or fractional face count | Dropped by the server | UNIT:events | ✅ |
+| TC-149 | F | Snapshot viewer | Click a gallery or timeline thumbnail | Full-size image, "Snapshot n of N", caption, Download named `snapshot-<session>-NN.jpg` | E2E | ✅ |
+| TC-150 | F | Viewer by keyboard | Tab to a thumbnail, Enter, →, Esc | Opens, moves to the next snapshot, closes; focus returns to the thumbnail | E2E | ✅ |
+| TC-151 | F | Evidence-only filter | Tick "Show only these" | Only evidence snapshots shown | E2E | ✅ |
+| TC-152 | F | Roster snapshot link | Click the snapshot count | Opens the attempt scrolled to the gallery | Manual | ✅ |
+| TC-153 | E | Upload size with larger snapshots | Backlog of large snapshots after a network drop | Split into requests under the 2 MB limit; nothing dropped | UNIT:client-telemetry | ✅ |
+| TC-154 | E | Two real people in front of a real webcam | Sit a second person beside the candidate | Warning dialog, "More than one face" status, red evidence snapshot | Manual (no real faces are used in automated tests) | ⬜ manual |
+
+## Question bank
+
+| ID | Type | Scenario | Steps | Expected | Coverage | Status |
+|---|---|---|---|---|---|---|
+| TC-160 | F | Fresh database | Open Questions | Built-in Two Sum, on, 15 min | INT | ✅ |
+| TC-161 | F | Add a question | Fill the form, 1 sample + 2 hidden, 10 min | Listed with "10 min", "1 sample, 2 hidden" | E2E, INT | ✅ |
+| TC-162 | E | Empty or invalid form | Save with blanks, bad time limit, no sample | Field errors in the form and from the server; nothing saved | E2E, INT, UNIT:questions | ✅ |
+| TC-163 | F | Candidate gets an added question | Only the new question on; start | Its title, statement, samples and "10 minutes"; timer starts at 10:00; hidden cases never sent | E2E, INT | ✅ |
+| TC-164 | F | Random pick | Two questions on | Either can be given (pick is injectable in tests) | INT | ✅ |
+| TC-165 | F | Reviewer sees the question | Open the attempt | Roster "Question" column; audit shows title, time limit, sample and hidden cases | E2E, INT | ✅ |
+| TC-166 | E | Edit after use | Edit a question someone already got | Their attempt (candidate and reviewer views) keeps the old version; new attempts get the new one | INT, E2E | ✅ |
+| TC-167 | E | Delete | Delete unused / used question | Unused: removed. Used: no Delete button, API 409 | E2E, INT | ✅ |
+| TC-168 | E | Every question off | Switch all off; candidate presses Start | Reviewer warning; candidate told no question is available (503) | E2E, INT | ✅ |
+| TC-169 | E | No reviewer key | Question endpoints without the key | 401 | INT | ✅ |
+| TC-170 | E | Existing database | Database from before the bank | `questions` table and `question_json` column added; old attempts show the built-in question | Migration (additive), INT | ✅ |
+

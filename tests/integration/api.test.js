@@ -538,3 +538,133 @@ describe('integrity telemetry is never lost at submit (BUG-15)', () => {
     expect(detail.body.flags).toContainEqual(expect.objectContaining({ code: 'excessive_tab_switches' }));
   });
 });
+
+describe('reviewer roster shows activity counts', () => {
+  it('lists tab switches, pastes and snapshots per attempt', async () => {
+    const { token, sessionId } = await startedSession();
+    await events(token, [
+      ev(EVENT_TYPES.BLUR, 5_000, { reason: 'visibility' }),
+      ev(EVENT_TYPES.FOCUS, 6_000, { reason: 'visibility' }),
+      ev(EVENT_TYPES.PASTE, 7_000, { length: 20 }),
+      ev(EVENT_TYPES.SNAPSHOT, 8_000, { image: 'data:image/jpeg;base64,/9j/4AAQ', source: 'webcam', session: sessionId.slice(0, 8) }),
+    ]);
+    const { body } = await reviewer('/sessions');
+    expect(body.sessions.find((s) => s.id === sessionId)).toMatchObject({ tabSwitches: 1, pastes: 1, snapshots: 1 });
+  });
+});
+
+describe('multiple faces raise flagged events with an evidence snapshot', () => {
+  it('stores the evidence snapshot and flags the extra face for the reviewer', async () => {
+    const { token, sessionId } = await startedSession();
+    await events(token, [
+      ev(EVENT_TYPES.FACE, 2_000, { status: 'present', count: 1 }),
+      ev(EVENT_TYPES.FACE, 10_000, { status: 'multiple', count: 2 }),
+      ev(EVENT_TYPES.SNAPSHOT, 11_500, { image: 'data:image/jpeg;base64,/9j/4AAQ', source: 'webcam', session: sessionId.slice(0, 8), trigger: 'multiple_faces', faces: 2 }),
+      ev(EVENT_TYPES.FACE, 15_000, { status: 'present', count: 1 }),
+    ]);
+    const roster = (await reviewer('/sessions')).body.sessions.find((s) => s.id === sessionId);
+    expect(roster.flags).toContainEqual({ code: 'multiple_faces', severity: 'high' });
+    expect(roster.flaggedEventCount).toBe(1);
+
+    const detail = (await reviewer(`/sessions/${sessionId}`)).body;
+    const shot = detail.events.find((e) => e.type === EVENT_TYPES.SNAPSHOT);
+    expect(shot.data).toMatchObject({ trigger: 'multiple_faces', faces: 2 });
+    expect(detail.stats).toMatchObject({ multipleFaceEvents: 1, evidenceSnapshots: 1 });
+  });
+});
+
+describe('question bank', () => {
+  const q = (over = {}) => ({
+    title: 'Reverse a string',
+    statement: 'Read a line and print it reversed.',
+    inputFormat: 'Line 1: a string `s`',
+    outputFormat: 'Print `s` reversed.',
+    constraints: '1 ≤ |s| ≤ 1000',
+    durationMinutes: 20,
+    testCases: [
+      { visibility: 'sample', input: 'abc', output: 'cba', checks: 'simple' },
+      { visibility: 'hidden', input: 'a', output: 'a' },
+    ],
+    ...over,
+  });
+  const create = (body) => request(app).post('/api/reviewer/questions').set('x-reviewer-key', KEY).send(body);
+  const put = (id, body) => request(app).put(`/api/reviewer/questions/${id}`).set('x-reviewer-key', KEY).send(body);
+  const patch = (id, body) => request(app).patch(`/api/reviewer/questions/${id}`).set('x-reviewer-key', KEY).send(body);
+  const del = (id) => request(app).delete(`/api/reviewer/questions/${id}`).set('x-reviewer-key', KEY);
+
+  it('starts with the built-in question, and every question needs the reviewer key', async () => {
+    const res = await reviewer('/questions');
+    expect(res.body.questions.map((x) => [x.id, x.active, x.durationMinutes])).toEqual([[QUESTION.id, true, 15]]);
+    expect((await request(app).get('/api/reviewer/questions')).status).toBe(401);
+    expect((await request(app).post('/api/reviewer/questions').send(q())).status).toBe(401);
+  });
+
+  it('creates a question, normalizing lines, and reports field errors', async () => {
+    const res = await create(q());
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ title: 'Reverse a string', inputFormat: ['Line 1: a string `s`'], constraints: ['1 ≤ |s| ≤ 1000'], durationMinutes: 20, active: true, attempts: 0 });
+    expect(res.body.testCases.map((t) => t.visibility)).toEqual(['sample', 'hidden']);
+
+    const bad = await create({ title: '', statement: '', inputFormat: '', outputFormat: '', durationMinutes: 500, testCases: [{ visibility: 'hidden', input: '1', output: '1' }] });
+    expect(bad.status).toBe(400);
+    expect(Object.keys(bad.body.error.details).sort()).toEqual(['durationMinutes', 'inputFormat', 'outputFormat', 'statement', 'testCases', 'title']);
+    expect(bad.body.error.details.testCases).toContain('at least one sample');
+  });
+
+  it('gives each new attempt a random active question with its own time limit, and hides its hidden cases', async () => {
+    const made = (await create(q())).body;
+    await patch(QUESTION.id, { active: false }); // only the new question is active
+    const res = await start();
+    expect(res.body.question).toMatchObject({ id: made.id, title: 'Reverse a string', durationMinutes: 20 });
+    expect(res.body.expiresAt - res.body.startedAt).toBe(20 * MIN);
+    expect(res.body.question.samples).toEqual([{ input: 'abc', output: 'cba', explanation: 'simple' }]);
+    expect(JSON.stringify(res.body)).not.toContain('hidden');
+
+    const detail = (await reviewer(`/sessions/${res.body.sessionId}`)).body;
+    expect(detail.question).toMatchObject({ id: made.id, title: 'Reverse a string', durationMinutes: 20 });
+    expect(detail.problemTestCases).toHaveLength(2);
+    expect((await reviewer('/sessions')).body.sessions[0].question.title).toBe('Reverse a string');
+  });
+
+  it('picks among all active questions', async () => {
+    await create(q());
+    const order = (await reviewer('/questions')).body.questions.map((x) => x.id);
+    expect(order).toHaveLength(2);
+    const pick = async (r, email) =>
+      (await request(createApp({ db, clock, config: { reviewerKey: KEY, random: () => r } })).post('/api/sessions/start').send({ ...candidate, email })).body.question.id;
+    expect(await pick(0, 'first@example.com')).toBe(order[0]);
+    expect(await pick(0.99, 'last@example.com')).toBe(order[1]);
+  });
+
+  it('editing a question changes new attempts only; started attempts keep their copy', async () => {
+    const made = (await create(q())).body;
+    await patch(QUESTION.id, { active: false });
+    const { token, sessionId } = (await start()).body;
+    expect((await put(made.id, q({ title: 'Reverse a string (v2)', durationMinutes: 30 }))).status).toBe(200);
+
+    expect((await request(app).get('/api/sessions/current').set('Authorization', `Bearer ${token}`)).body.question.title).toBe('Reverse a string');
+    expect((await reviewer(`/sessions/${sessionId}`)).body.question.title).toBe('Reverse a string');
+    const next = (await start({ ...candidate, email: 'next@example.com' })).body;
+    expect(next.question.title).toBe('Reverse a string (v2)');
+    expect(next.expiresAt - next.startedAt).toBe(30 * MIN);
+  });
+
+  it('a used question cannot be deleted, only switched off; an unused one can be deleted', async () => {
+    expect((await start()).status).toBe(201); // uses the built-in question
+    const inUse = await del(QUESTION.id);
+    expect(inUse.status).toBe(409);
+    expect(inUse.body.error.code).toBe('question_in_use');
+    expect((await reviewer('/questions')).body.questions[0].attempts).toBe(1);
+
+    const made = (await create(q())).body;
+    expect((await del(made.id)).status).toBe(204);
+    expect((await reviewer(`/questions/${made.id}`)).status).toBe(404);
+  });
+
+  it('with every question switched off, no attempt can start', async () => {
+    await patch(QUESTION.id, { active: false });
+    const res = await start();
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('no_active_questions');
+  });
+});

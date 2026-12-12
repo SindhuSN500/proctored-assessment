@@ -52,7 +52,7 @@ npm run test:all          # everything
 
 If you already have Chrome installed you can skip the Playwright download: `PW_CHROME_PATH=/path/to/chrome npm run test:e2e`.
 
-Current results: **258 Vitest tests** (193 unit, 65 integration) and **17 Playwright tests**, all passing. Coverage of server, shared and client logic modules: ~94% statements, ~90% branches.
+Current results: **282 Vitest tests** (208 unit, 74 integration) and **20 Playwright tests**, all passing. Coverage of server, shared and client logic modules: ~94% statements, ~90% branches.
 
 | Suite | File | What it proves |
 |---|---|---|
@@ -144,6 +144,35 @@ While the assessment runs, the webcam video is analysed **on the candidate's dev
 - **Privacy.** Only statuses and counts are sent (plus the 30-second snapshots that already existed); the analysed frames never leave the browser.
 - **Reviewer view.** Timeline rows ("No face on camera", "2 faces on camera", "Phone seen on camera (82% confidence)"), a "Camera check" fact (seconds without a face, extra-face and phone counts), flag chips on the roster, and score penalties (phone −20, extra face −15, face missing >30s −10).
 - **Limitations.** Detection is probabilistic: poor lighting, an unusual angle or a phone mostly out of frame can be missed, and a phone-shaped object can occasionally be mistaken for one. Flags are prompts for the reviewer to look at the snapshots and timeline, not proof. Like all client-side telemetry, a determined candidate could tamper with it; "unavailable" and missing snapshots make that visible. It needs WebGL; on very old machines analysis is slower but still runs.
+
+### Evidence snapshots and warnings
+
+When the camera check confirms **more than one face**, **a phone**, or **no face**, the app immediately:
+
+- records the event (more than one face and a phone are high-severity flags; each counts as a flagged event, and so does any stretch of 10 s or more without a face);
+- takes an **evidence snapshot** of that moment, with a red banner saying why ("2+ FACES ON CAMERA") and the face count; at most one per kind of problem every 10 s;
+- for a second face or a phone, tells the candidate in a dialog that it has been recorded.
+
+Snapshots are 320×240. On the reviewer page every snapshot (gallery or timeline) opens full size in a viewer: ← / → to move, Esc to close, a Download button, and a text description (time, webcam or mock, why it was taken, faces seen) used as its alt text. The gallery can show only the evidence snapshots. The roster's snapshot count links straight to the gallery.
+
+## Question bank (reviewers add questions)
+
+Reviewers manage questions under **Reviewer → Questions** (`/reviewer/questions`):
+
+- **Add / edit** a question: title, statement (`backticks` show as code), input format, output format, constraints, a **time limit** (5–120 minutes), and any number of **sample** test cases (shown to candidates; at least one required) and **hidden** ones (reviewers only). The same validation runs in the form and on the server.
+- **On / off:** each new attempt gets **one active question at random**, with that question's time limit. If every question is off, candidates are told no question is available (`503 no_active_questions`).
+- **Edits never change past attempts.** Each attempt stores a copy of the question it was given (`sessions.question_json`); the reviewer's audit page shows that copy and all its test cases. Attempts from before the bank existed used the built-in Two Sum question.
+- **Delete** is only possible for a question no candidate has been given (`409 question_in_use` otherwise); switch it off instead.
+- A new database starts with the built-in Two Sum question. `ASSESSMENT_DURATION_MS`, if set, overrides every question's time limit (used by tests).
+
+| Endpoint (all need `x-reviewer-key`) | Does |
+|---|---|
+| `GET /api/reviewer/questions` | List, with `active` and `attempts` (times given to candidates) |
+| `POST /api/reviewer/questions` | Create → `201`; `400` with field errors |
+| `GET /api/reviewer/questions/:id` | One question → `404` if unknown |
+| `PUT /api/reviewer/questions/:id` | Replace (new attempts only) |
+| `PATCH /api/reviewer/questions/:id` `{active}` | Switch on or off |
+| `DELETE /api/reviewer/questions/:id` | `204`; `409 question_in_use` if used |
 
 ## Problem test cases
 

@@ -1,4 +1,5 @@
 import { EVENT_TYPES, FACE_STATUS, FLAG_THRESHOLDS, PHONE_STATUS } from '../../../shared/constants.js';
+import { TRIGGER_LABELS } from '../lib/snapshots.js';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import { languageLabel } from '../../../shared/languages.js';
 
@@ -24,8 +25,10 @@ function describe(e) {
     case EVENT_TYPES.SNAPSHOT:
       return {
         icon: '📷',
-        label: e.data?.source === 'webcam' ? 'Webcam snapshot' : 'Mock capture (no camera: synthetic frame)',
-        tone: 'neutral',
+        label:
+          (e.data?.source === 'webcam' ? 'Webcam snapshot' : 'Mock capture (no camera: synthetic frame)') +
+          (e.data?.trigger && TRIGGER_LABELS[e.data.trigger] ? `: ${TRIGGER_LABELS[e.data.trigger]}` : ''),
+        tone: e.data?.trigger && e.data.trigger !== 'returned' ? 'warn' : 'neutral',
         image: e.data?.image,
       };
     case EVENT_TYPES.FACE: {
@@ -48,7 +51,7 @@ function describe(e) {
   }
 }
 
-function Row({ event, startedAt }) {
+function Row({ event, startedAt, onOpenSnapshot }) {
   const when = event.clientTs ?? event.serverTs;
   if (event.corrupt) {
     return (
@@ -65,12 +68,16 @@ function Row({ event, startedAt }) {
       <span className="tl-time" title={new Date(when).toLocaleString()}>{fmtOffset(when - startedAt)}</span>
       <span className="tl-icon">{d.icon}</span>
       <span>{d.label}</span>
-      {d.image && <img className="tl-thumb" src={d.image} alt="Snapshot" loading="lazy" />}
+      {d.image && (
+        <button type="button" className="tl-thumb-btn" onClick={() => onOpenSnapshot?.(event.id)} aria-label="Open this snapshot full size">
+          <img className="tl-thumb" src={d.image} alt="" loading="lazy" />
+        </button>
+      )}
     </li>
   );
 }
 
-export default function Timeline({ events, startedAt }) {
+export default function Timeline({ events, startedAt, onOpenSnapshot }) {
   if (!Array.isArray(events) || events.length === 0) {
     return <p className="muted" data-testid="timeline-empty">No telemetry was recorded for this session.</p>;
   }
@@ -78,7 +85,7 @@ export default function Timeline({ events, startedAt }) {
     <ol className="timeline" data-testid="timeline">
       {events.map((e, i) => (
         <ErrorBoundary key={e?.id ?? i} fallback={<li className="tl-item tone-corrupt">⚠ Could not display this event</li>}>
-          <Row event={e} startedAt={startedAt} />
+          <Row event={e} startedAt={startedAt} onOpenSnapshot={onOpenSnapshot} />
         </ErrorBoundary>
       ))}
     </ol>

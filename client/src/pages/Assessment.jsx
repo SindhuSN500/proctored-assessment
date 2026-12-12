@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CAMERA_TRACKING, EVENT_TYPES, FACE_STATUS, PHONE_STATUS, SNAPSHOT_INTERVAL_MS } from '../../../shared/constants.js';
+import { CAMERA_TRACKING, EVENT_TYPES, FACE_STATUS, PHONE_STATUS, SNAPSHOT_INTERVAL_MS, SNAPSHOT_TRIGGERS } from '../../../shared/constants.js';
 import { formatClock } from '../../../shared/timing.js';
 import { languageLabel, LANGUAGES } from '../../../shared/languages.js';
 import CodeEditor from '../components/CodeEditor.jsx';
 import ConfirmSubmit from '../components/ConfirmSubmit.jsx';
 import AwayWarning from '../components/AwayWarning.jsx';
+import CameraWarning from '../components/CameraWarning.jsx';
 import SampleConsole from '../components/SampleConsole.jsx';
 import { useCountdown } from '../hooks/useCountdown.js';
 import { api } from '../lib/api.js';
 import { attachFocusListeners, createFocusTracker } from '../lib/focusTracker.js';
 import { pasteEventFrom } from '../lib/paste.js';
 import { captureFrame, openWebcam } from '../lib/snapshot.js';
-import { createCameraTracker } from '../lib/cameraTracker.js';
+import { createCameraTracker, createEvidenceGate, evidenceTriggerFor } from '../lib/cameraTracker.js';
 import { createCameraDetector } from '../lib/cameraDetector.js';
 import { keys, safeStorage } from '../lib/storage.js';
 import { createSubmitter, SUBMIT_STATE } from '../lib/submitter.js';
@@ -63,6 +64,7 @@ export default function Assessment() {
   const [online, setOnline] = useState(() => navigator.onLine);
   const [counts, setCounts] = useState({ blur: 0, paste: 0, snapshot: 0 });
   const [awayNotice, setAwayNotice] = useState(null); // { times } shown when the candidate comes back
+  const [camNotice, setCamNotice] = useState(null); // { kind, faces } a second face or a phone was confirmed
   const [lastFrame, setLastFrame] = useState(null);
   const [camOn, setCamOn] = useState(false);
   // Live tracking status shown to the candidate: face = 'starting' | FACE_STATUS value; phone = visible?
@@ -217,7 +219,23 @@ export default function Assessment() {
     let trackTimer = null;
     // Live face/phone tracking: analyses the webcam about once a second on this
     // device and records only status changes (see lib/cameraTracker.js).
-    const camera = createCameraTracker({ emit: record });
+    // Each confirmed camera problem also takes a snapshot of that moment
+    // (evidence for the reviewer) and, for a second face or a phone, warns the candidate.
+    let lastFaces; // face count from the latest confirmed status, stored on every snapshot
+    const evidenceGate = createEvidenceGate();
+    const camera = createCameraTracker({
+      emit: (evt) => {
+        record(evt);
+        if (evt.type === EVENT_TYPES.FACE && Number.isInteger(evt.data?.count)) lastFaces = evt.data.count;
+        const trigger = evidenceTriggerFor(evt);
+        if (!trigger || lockedRef.current) return;
+        if (evidenceGate(trigger)) {
+          snap(trigger);
+          queue.flush();
+        }
+        if (trigger !== SNAPSHOT_TRIGGERS.NO_FACE) setCamNotice({ kind: trigger, faces: evt.data?.count });
+      },
+    });
     openWebcam().then(async (s) => {
       if (disposed) return s?.getTracks().forEach((t) => t.stop());
       if (!s || !videoRef.current) {
@@ -250,9 +268,10 @@ export default function Assessment() {
       analyse();
       return undefined;
     });
-    const snap = () => record(captureFrame({ video: videoRef.current, label: session.name, frameNo: ++frameNo, sessionId: id }));
-    const firstSnap = setTimeout(snap, 1500);
-    const snapTimer = setInterval(snap, SNAPSHOT_INTERVAL_MS);
+    const snap = (trigger) =>
+      record(captureFrame({ video: videoRef.current, label: session.name, frameNo: ++frameNo, sessionId: id, trigger, faces: lastFaces }));
+    const firstSnap = setTimeout(() => snap(), 1500);
+    const snapTimer = setInterval(() => snap(), SNAPSHOT_INTERVAL_MS);
     // Browsers throttle timers in background tabs, so periodic snapshots and
     // uploads nearly stop while the candidate is away. Send what is queued the
     // moment the tab is hidden, and take a fresh snapshot as soon as they return.
@@ -262,7 +281,7 @@ export default function Assessment() {
         queue.flush();
       } else if (Date.now() - lastReturnSnap > 5000) {
         lastReturnSnap = Date.now();
-        snap();
+        snap(SNAPSHOT_TRIGGERS.RETURNED);
         queue.flush();
       }
     };
@@ -330,7 +349,17 @@ export default function Assessment() {
     // Get queued telemetry to the server before the session closes, but never
     // block on it: whatever is still queued is sent inside the submission itself.
     await Promise.race([queueRef.current?.drain(), sleep(3000)]);
-    const unsent = (queueRef.current?.pending ?? []).slice(0, 200);
+    // Unsent events ride along with the submission; snapshots last, and within the request size limit.
+    const pending = queueRef.current?.pending ?? [];
+    const ordered = [...pending.filter((e) => e.type !== EVENT_TYPES.SNAPSHOT), ...pending.filter((e) => e.type === EVENT_TYPES.SNAPSHOT)];
+    const unsent = [];
+    let bytes = 0;
+    for (const e of ordered.slice(0, 200)) {
+      const size = JSON.stringify(e).length;
+      if (bytes + size > 1_500_000) break;
+      unsent.push(e);
+      bytes += size;
+    }
     submitterRef.current.submit({ code: codeRef.current, language: languageRef.current, reason, events: unsent });
   }, []);
 
@@ -386,17 +415,23 @@ export default function Assessment() {
         <article className="card question" data-testid="problem-panel">
           <div className="question-head">
             <h2>{q.title}</h2>
-            <span className="muted small">Single question · 15 minutes · any of {LANGUAGES.length} languages</span>
+            <span className="muted small">
+              Single question · {session ? Math.round((session.expiresAt - session.startedAt) / 60_000) : q.durationMinutes ?? 15} minutes · any of {LANGUAGES.length} languages
+            </span>
           </div>
           <p className="prompt">{renderInlineCode(q.statement ?? q.prompt ?? '')}</p>
           <h3>Input format</h3>
-          <ul className="spec">{(q.inputFormat ?? []).map((line) => <li key={line}>{renderInlineCode(line)}</li>)}</ul>
+          <ul className="spec">{(q.inputFormat ?? []).map((line, i) => <li key={i}>{renderInlineCode(line)}</li>)}</ul>
           <h3>Output format</h3>
           <p className="prompt">{renderInlineCode(q.outputFormat ?? '')}</p>
-          <h3>Constraints</h3>
-          <ul className="spec">{(q.constraints ?? []).map((line) => <li key={line}>{line}</li>)}</ul>
+          {(q.constraints ?? []).length > 0 && (
+            <>
+              <h3>Constraints</h3>
+              <ul className="spec">{q.constraints.map((line, i) => <li key={i}>{line}</li>)}</ul>
+            </>
+          )}
           {(q.samples ?? []).map((sample, i) => (
-            <div className="sample" key={sample.input}>
+            <div className="sample" key={i}>
               <h3>Sample {i}</h3>
               <div className="sample-io">
                 <div><span className="muted small">Input</span><pre>{sample.input}</pre></div>
@@ -431,6 +466,9 @@ export default function Assessment() {
           </div>
         </div>
       </div>
+      {camNotice && !awayNotice && !locked && !confirming && (
+        <CameraWarning kind={camNotice.kind} faces={camNotice.faces} onClose={() => setCamNotice(null)} />
+      )}
       {awayNotice && !locked && !confirming && (
         <AwayWarning times={awayNotice.times} onClose={() => setAwayNotice(null)} />
       )}

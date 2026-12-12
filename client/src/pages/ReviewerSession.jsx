@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import CodeView from '../components/CodeView.jsx';
 import ErrorBoundary from '../components/ErrorBoundary.jsx';
 import { FlagChip, scoreClass, StatusTag } from '../components/StatusTag.jsx';
 import Timeline from '../components/Timeline.jsx';
 import SnapshotGallery from '../components/SnapshotGallery.jsx';
+import SnapshotViewer from '../components/SnapshotViewer.jsx';
+import { snapshotsOf } from '../lib/snapshots.js';
 import { ReviewerKeyForm, useReviewerKey } from '../components/ReviewerGate.jsx';
 import { api } from '../lib/api.js';
 import { languageLabel } from '../../../shared/languages.js';
@@ -17,6 +19,13 @@ export default function ReviewerSession() {
   const { key, save, clear } = useReviewerKey();
   const [s, setS] = useState(null);
   const [error, setError] = useState('');
+  const [viewing, setViewing] = useState(null); // index into the session's snapshots
+  const { hash } = useLocation();
+  const loaded = Boolean(s);
+  // The roster's snapshot count links to #snapshots: scroll there once the page has loaded.
+  useEffect(() => {
+    if (loaded && hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [loaded, hash]);
 
   useEffect(() => {
     if (!key) return;
@@ -34,6 +43,7 @@ export default function ReviewerSession() {
   if (!s) return <section className="card">Loading…</section>;
 
   const stats = s.stats ?? {};
+  const shots = snapshotsOf(s.events);
   const problemTests = Array.isArray(s.problemTestCases) ? s.problemTestCases : [];
   return (
     <div className="audit" data-testid="session-audit">
@@ -53,6 +63,13 @@ export default function ReviewerSession() {
           <div><dt>Started</dt><dd>{fmt(s.startedAt)}</dd></div>
           <div><dt>Deadline</dt><dd>{fmt(s.expiresAt)}</dd></div>
           <div><dt>Submitted</dt><dd>{fmt(s.submittedAt)} {s.submissionReason && <span className="muted">({s.submissionReason}, {s.submissionTiming?.replace('_', ' ')})</span>}</dd></div>
+          <div>
+            <dt>Question</dt>
+            <dd data-testid="stat-question">
+              {s.question?.title ?? '—'}
+              {s.question?.durationMinutes ? <span className="muted"> · {s.question.durationMinutes} min</span> : null}
+            </dd>
+          </div>
           <div>
             <dt>Language</dt>
             <dd data-testid="stat-language">
@@ -74,7 +91,13 @@ export default function ReviewerSession() {
           <div><dt>Tab switches</dt><dd data-testid="stat-tab-switches">{stats.tabSwitches ?? 0}</dd></div>
           <div><dt>Time away</dt><dd>{secs(stats.awayMs)}</dd></div>
           <div><dt>Pastes</dt><dd data-testid="stat-pastes">{stats.pastes ?? 0} ({stats.largePastes ?? 0} over 100 chars)</dd></div>
-          <div><dt>Snapshots</dt><dd data-testid="stat-snapshots">{stats.snapshots ?? 0} / ~{stats.expectedSnapshots ?? 0} expected</dd></div>
+          <div>
+            <dt>Snapshots</dt>
+            <dd data-testid="stat-snapshots">
+              <a href="#snapshots">{stats.snapshots ?? 0}</a> / ~{stats.expectedSnapshots ?? 0} expected
+              {stats.evidenceSnapshots ? <span className="bad-text"> · {stats.evidenceSnapshots} at a camera problem</span> : null}
+            </dd>
+          </div>
         </dl>
       </section>
 
@@ -129,14 +152,28 @@ export default function ReviewerSession() {
         <div>
           <section className="card">
             <h2>Integrity timeline</h2>
-            <Timeline events={s.events} startedAt={s.startedAt} />
+            <Timeline
+              events={s.events}
+              startedAt={s.startedAt}
+              onOpenSnapshot={(eventId) => setViewing(Math.max(0, shots.findIndex((x) => x.id === eventId)))}
+            />
           </section>
-          <section className="card">
+          <section className="card" id="snapshots">
             <h2>Snapshot gallery</h2>
-            <SnapshotGallery events={s.events} startedAt={s.startedAt} />
+            <SnapshotGallery shots={shots} startedAt={s.startedAt} onOpen={setViewing} />
           </section>
         </div>
       </div>
+      {viewing !== null && shots[viewing] && (
+        <SnapshotViewer
+          shots={shots}
+          index={viewing}
+          startedAt={s.startedAt}
+          sessionId={s.id}
+          onIndex={setViewing}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
   );
 }

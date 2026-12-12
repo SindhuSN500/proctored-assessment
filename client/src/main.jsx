@@ -5,6 +5,8 @@ import Onboarding from './pages/Onboarding.jsx';
 import Assessment from './pages/Assessment.jsx';
 import Done from './pages/Done.jsx';
 import ReviewerList from './pages/ReviewerList.jsx';
+import ReviewerQuestions from './pages/ReviewerQuestions.jsx';
+import QuestionEditor from './pages/QuestionEditor.jsx';
 import ReviewerSession from './pages/ReviewerSession.jsx';
 import './styles/app.css';
 
@@ -36,6 +38,9 @@ function App() {
           <Route path="/reviewer" element={<ReviewerList />} />
           <Route path="/reviewer/sessions" element={<Navigate to="/reviewer" replace />} />
           <Route path="/reviewer/sessions/:id" element={<ReviewerSession />} />
+          <Route path="/reviewer/questions" element={<ReviewerQuestions />} />
+          <Route path="/reviewer/questions/new" element={<QuestionEditor />} />
+          <Route path="/reviewer/questions/:id" element={<QuestionEditor />} />
           <Route path="*" element={<p className="card">Page not found. <Link to="/">Go home</Link></p>} />
         </Routes>
       </main>

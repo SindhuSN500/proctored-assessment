@@ -117,6 +117,13 @@ Issues found while building and testing, with root cause and mitigation. Each on
 - **Fix:** the submission carries whatever is still queued (`events`, up to 200), and the server validates and stores it, de-duplicated by event id, *before* finalizing. A retry or replay with the same `submissionId` stores nothing twice and returns the same body. Snapshots are also stamped with the session id, and the server rejects a snapshot stamped for a different session.
 - **Guarded by:** TC-134 to TC-140.
 
+### BUG-16: A backlog of larger snapshots could exceed the upload size limit
+
+- **Found by:** reviewing the upload path when snapshots were made 320×240 (so reviewers can see who is on camera).
+- **Root cause:** the queue sent up to 50 events per request regardless of size. After a long network drop, 50 larger snapshots could pass the server's 2 MB request limit, and every retry of that batch would fail the same way.
+- **Fix:** each request is limited to 1.5 MB as well as 50 events (always at least one event). Events sent with a submission are limited the same way, with snapshots last.
+- **Guarded by:** TC-153.
+
 ---
 
 To check that the tests protect these fixes, two were deliberately broken during development: changing the tab-switch rule from `>` to `>=`, and making submit replay any `submissionId`. Four tests failed, then passed again once the code was restored. The same check was done for the multi-language change: removing `language` from the cached submission payload made the submitter test fail.

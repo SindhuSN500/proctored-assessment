@@ -1,4 +1,4 @@
-import { CAMERA_TRACKING, EVENT_TYPES, FACE_STATUS, PHONE_STATUS } from '../../../shared/constants.js';
+import { CAMERA_TRACKING, EVENT_TYPES, FACE_STATUS, PHONE_STATUS, SNAPSHOT_TRIGGERS } from '../../../shared/constants.js';
 
 /**
  * Turns raw per-frame detections ("2 faces, phone at 0.71") into a small number
@@ -65,5 +65,27 @@ export function createCameraTracker({ emit, now = () => Date.now(), confirmMs = 
     get unavailable() {
       return unavailable;
     },
+  };
+}
+
+/**
+ * Which camera events deserve an immediate evidence snapshot: a second face,
+ * a phone, or an empty seat. Returns the trigger, or null.
+ */
+export function evidenceTriggerFor(event) {
+  if (event?.type === EVENT_TYPES.FACE && event.data?.status === FACE_STATUS.MULTIPLE) return SNAPSHOT_TRIGGERS.MULTIPLE_FACES;
+  if (event?.type === EVENT_TYPES.FACE && event.data?.status === FACE_STATUS.MISSING) return SNAPSHOT_TRIGGERS.NO_FACE;
+  if (event?.type === EVENT_TYPES.PHONE && event.data?.status === PHONE_STATUS.VISIBLE) return SNAPSHOT_TRIGGERS.PHONE;
+  return null;
+}
+
+/** Rate limit for evidence snapshots: at most one per trigger per `gapMs`. */
+export function createEvidenceGate({ now = () => Date.now(), gapMs = CAMERA_TRACKING.EVIDENCE_MIN_GAP_MS } = {}) {
+  const last = new Map();
+  return (trigger) => {
+    const t = now();
+    if (t - (last.get(trigger) ?? -Infinity) < gapMs) return false;
+    last.set(trigger, t);
+    return true;
   };
 }

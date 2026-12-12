@@ -28,10 +28,26 @@ test('live camera check runs on the real video and reports when no face is visib
   expect(detail.stats.cameraTracking).toBe('active');
   expect(detail.events.some((e) => e.type === 'face_status' && e.data.status === 'missing')).toBe(true);
   expect(detail.events.some((e) => e.type === 'snapshot_capture' && e.data.source === 'webcam')).toBe(true);
+  // The moment "no face" was confirmed, an evidence snapshot was taken.
+  const evidence = detail.events.filter((e) => e.type === 'snapshot_capture' && e.data.trigger === 'face_missing');
+  expect(evidence.length).toBeGreaterThanOrEqual(1);
+  expect(evidence[0].data.faces).toBe(0);
 
   await openReviewer(page, `/reviewer/sessions/${s.id}`);
   await expect(page.getByText('No face on camera')).toBeVisible();
   await expect(page.getByTestId('stat-camera')).toContainText('no face');
+  await expect(page.getByTestId('gallery-trigger').first()).toHaveText('No face');
+
+  // Show only the evidence snapshots, then open one full size with the keyboard.
+  await page.getByTestId('gallery-evidence-only').check();
+  const item = page.getByTestId('gallery-item').first();
+  await item.getByRole('button').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('snapshot-viewer')).toBeVisible();
+  await expect(page.getByTestId('viewer-caption')).toContainText('because: No face');
+  await expect(page.getByTestId('viewer-image')).toHaveAttribute('alt', /Webcam snapshot, taken .* 0 faces seen/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('snapshot-viewer')).toBeHidden();
 });
 
 test('without a camera the candidate is told and the reviewer sees a low-severity note', async ({ browser }) => {

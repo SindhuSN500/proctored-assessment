@@ -44,7 +44,7 @@ test('happy path: start → focus switch → paste → submit → reviewer audit
   const row = page.getByRole('row', { name: /Priya Sharma/ });
   await expect(row).toContainText('Submitted');
   await expect(row).toContainText('Large paste');
-  await row.getByRole('link', { name: 'Priya Sharma' }).click();
+  await row.getByRole('link', { name: 'Priya Sharma', exact: true }).click();
 
   await expect(page).toHaveURL(/\/reviewer\/sessions\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId('submitted-code')).toContainText('seen.set(nums[i], i)');

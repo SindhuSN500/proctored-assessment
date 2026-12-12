@@ -31,6 +31,13 @@ export const api = {
   submit: (token, payload) => request('/api/sessions/submit', { method: 'POST', body: payload, token }),
   listSessions: (reviewerKey) => request('/api/reviewer/sessions', { reviewerKey }),
   getSession: (reviewerKey, id) => request(`/api/reviewer/sessions/${encodeURIComponent(id)}`, { reviewerKey }),
+  listQuestions: (reviewerKey) => request('/api/reviewer/questions', { reviewerKey }),
+  getQuestion: (reviewerKey, id) => request(`/api/reviewer/questions/${encodeURIComponent(id)}`, { reviewerKey }),
+  createQuestion: (reviewerKey, body) => request('/api/reviewer/questions', { method: 'POST', body, reviewerKey }),
+  updateQuestion: (reviewerKey, id, body) => request(`/api/reviewer/questions/${encodeURIComponent(id)}`, { method: 'PUT', body, reviewerKey }),
+  setQuestionActive: (reviewerKey, id, active) =>
+    request(`/api/reviewer/questions/${encodeURIComponent(id)}`, { method: 'PATCH', body: { active }, reviewerKey }),
+  deleteQuestion: (reviewerKey, id) => request(`/api/reviewer/questions/${encodeURIComponent(id)}`, { method: 'DELETE', reviewerKey }),
 
   /**
    * Fire-and-forget send while the page is unloading: `keepalive` lets the

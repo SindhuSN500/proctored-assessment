@@ -54,3 +54,9 @@ The audit page shows the flagged-event count beside the totals, and a snapshot g
 Here two broken rows were written straight into the database: one with unreadable JSON, one with an unknown event type. The page still loads. Each broken row shows as a hatched "Unreadable telemetry event" with the reason, and a low-severity `corrupt_telemetry` flag tells the reviewer the record is incomplete.
 
 ![Corrupt telemetry fallback](screenshots/07-corrupt-telemetry-fallback.png)
+
+### Camera evidence
+When the camera check confirms a second face, a phone or an empty seat, a snapshot of that moment is taken and marked in red. Any snapshot opens full size (keyboard: ← / →, Esc) and can be downloaded. Here Chrome's fake camera (a test pattern, so no face) triggered a "No face" evidence snapshot:
+
+![Snapshot viewer](screenshots/08-snapshot-viewer.png)
+

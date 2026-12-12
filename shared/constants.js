@@ -45,11 +45,23 @@ export const CAMERA_TRACKING = Object.freeze({
   CONFIRM_MS: { missing: 2000, multiple: 1500, present: 1000, phoneVisible: 1000, phoneGone: 2000 },
   FACE_MIN_CONFIDENCE: 0.5,
   PHONE_MIN_CONFIDENCE: 0.4,
+  // A snapshot is taken the moment a camera problem is confirmed (evidence),
+  // at most once per kind of problem in this window.
+  EVIDENCE_MIN_GAP_MS: 10_000,
+});
+
+/** Why an evidence snapshot was taken (stored as snapshot data.trigger). */
+export const SNAPSHOT_TRIGGERS = Object.freeze({
+  MULTIPLE_FACES: 'multiple_faces',
+  PHONE: 'phone_detected',
+  NO_FACE: 'face_missing',
+  RETURNED: 'returned', // taken when the candidate came back to the tab
 });
 
 // Reviewer heuristics (spec section 2, "Summary flags").
 export const FLAG_THRESHOLDS = Object.freeze({
   MAX_TAB_SWITCHES: 3, // more than this is flagged
+  FACE_MISSING_EVENT_MS: 10_000, // one stretch without a face this long counts as a flagged event
   LARGE_PASTE_CHARS: 100, // more than this is flagged
   CLOCK_SKEW_MS: 2 * 60 * 1000, // client vs server timestamp disagreement
   LONG_ABSENCE_MS: 60 * 1000, // total time away from the tab

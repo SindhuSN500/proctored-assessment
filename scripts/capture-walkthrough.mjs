@@ -94,9 +94,37 @@ await page.fill('input[name=reviewerKey]', KEY);
 await page.click('button:has-text("Continue")');
 await page.getByTestId('roster').waitFor();
 await shot(page, '05-reviewer-roster');
-await page.getByRole('link', { name: 'Priya Sharma' }).click();
+await page.getByRole('link', { name: 'Priya Sharma', exact: true }).click();
 await page.getByTestId('session-audit').waitFor();
 await shot(page, '06-session-audit', true);
+
+// 6. Camera evidence: Chrome's fake camera shows a test pattern with no face, so
+// the camera check confirms "no face" and takes an evidence snapshot.
+const camBrowser = await chromium.launch({
+  ...(process.env.PW_CHROME_PATH ? { executablePath: process.env.PW_CHROME_PATH } : {}),
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+});
+const camCtx = await camBrowser.newContext({ viewport: { width: 1280, height: 820 }, permissions: ['camera'] });
+const cam = await camCtx.newPage();
+await candidate(cam, B, 'Camera Kiran', 'kiran@example.com', async (p) => {
+  await p.getByTestId('camera-status').filter({ hasText: 'No face detected' }).waitFor({ timeout: 30_000 });
+  await p.waitForTimeout(1500);
+  await p.getByTestId('code-editor').fill('// answer');
+  await p.getByTestId('submit').click();
+  await p.getByTestId('confirm-submit-yes').click();
+  await p.getByTestId('done').waitFor();
+});
+await page.goto(`${B}/reviewer`);
+await page.getByRole('link', { name: 'Camera Kiran', exact: true }).click();
+await page.getByTestId('session-audit').waitFor();
+await page.locator('#snapshots').scrollIntoViewIfNeeded();
+await page.getByTestId('gallery-evidence-only').check();
+await page.getByTestId('gallery-item').first().getByRole('button').click();
+await page.getByTestId('snapshot-viewer').waitFor();
+await page.waitForTimeout(300);
+await shot(page, '08-snapshot-viewer');
+await page.keyboard.press('Escape');
+await camBrowser.close();
 
 // 6. Corrupt telemetry fallback (UC-06): inject bad rows directly
 const db = new DatabaseSync('data/walkthrough.db');

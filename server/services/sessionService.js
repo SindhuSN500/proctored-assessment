@@ -1,24 +1,23 @@
 import crypto from 'node:crypto';
-import { LIMITS, QUESTION, sampleTestCases, SESSION_STATUS, SUBMISSION_TIMING } from '../../shared/constants.js';
+import { LIMITS, SESSION_STATUS, SUBMISSION_TIMING } from '../../shared/constants.js';
+import { BUILT_IN_QUESTION, candidateQuestionView, DEFAULT_DURATION_MINUTES } from '../../shared/questions.js';
+import { noQuestions } from './questionService.js';
 import { classifySubmission, computeExpiresAt, effectiveStatus, isOpen } from '../../shared/timing.js';
 import { normalizeStoredEvent, validateEvent } from '../domain/events.js';
 import { aggregateFlags } from '../domain/flags.js';
 import { badRequest, conflict, notFound, tooLarge, unauthorized } from './errors.js';
 import { DEFAULT_LANGUAGE, isSupportedLanguage, LANGUAGES, LEGACY_LANGUAGE } from '../../shared/languages.js';
 
+/** The question an attempt was given. Attempts from before the question bank all had the built-in one. */
+const questionOf = (session) => session.question ?? BUILT_IN_QUESTION;
+
 /**
  * Question payload sent to candidates: identical for every language. Only the
  * sample test cases are included; hidden ones never leave the server except
  * on the reviewer endpoint.
  */
-const questionView = () => ({
-  id: QUESTION.id,
-  title: QUESTION.title,
-  statement: QUESTION.statement,
-  inputFormat: QUESTION.inputFormat,
-  outputFormat: QUESTION.outputFormat,
-  constraints: QUESTION.constraints,
-  samples: sampleTestCases().map(({ input, output, checks }) => ({ input, output, explanation: checks })),
+const questionView = (session) => ({
+  ...candidateQuestionView(questionOf(session)),
   languages: LANGUAGES.map(({ id, label }) => ({ id, label })),
   defaultLanguage: DEFAULT_LANGUAGE,
 });
@@ -34,7 +33,8 @@ export const hashToken = (token) => crypto.createHash('sha256').update(token).di
  * requests into calls on this service, which makes the rules testable with an
  * injected clock and an in-memory database.
  */
-export function createSessionService({ repo, clock, config }) {
+export function createSessionService({ repo, questions, clock, config, random = Math.random }) {
+  // durationMs, when set (ASSESSMENT_DURATION_MS, tests), overrides every question's own time limit.
   const { durationMs, graceMs } = config;
 
   function candidateView(session) {
@@ -48,7 +48,7 @@ export function createSessionService({ repo, clock, config }) {
       serverNow: now,
       graceMs,
       submittedAt: session.submittedAt,
-      question: questionView(),
+      question: questionView(session),
     };
   }
 
@@ -73,6 +73,12 @@ export function createSessionService({ repo, clock, config }) {
         throw conflict('active_session_exists', 'An assessment is already in progress for this email. Resume it from the original browser.');
       }
 
+      // One active question, picked at random; the attempt keeps its own copy.
+      const pool = questions.active();
+      if (!pool.length) throw noQuestions();
+      const { id: questionId, active, createdAt, updatedAt, ...question } = pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
+      const limitMs = durationMs ?? (question.durationMinutes ?? DEFAULT_DURATION_MINUTES) * 60_000;
+
       const token = crypto.randomBytes(32).toString('base64url');
       const session = repo.createSession({
         id: crypto.randomUUID(),
@@ -80,9 +86,10 @@ export function createSessionService({ repo, clock, config }) {
         name,
         email,
         consentAt: now,
-        questionId: QUESTION.id,
+        questionId,
+        questionJson: JSON.stringify({ id: questionId, ...question }),
         startedAt: now,
-        expiresAt: computeExpiresAt(now, durationMs),
+        expiresAt: computeExpiresAt(now, limitMs),
       });
       return { token, ...candidateView(session) };
     },
@@ -188,10 +195,14 @@ export function createSessionService({ repo, clock, config }) {
           expiresAt: s.expiresAt,
           submittedAt: s.submittedAt,
           submissionTiming: s.submissionTiming,
+          question: { id: s.questionId, title: questionOf(s).title },
           language: submittedLanguage(s),
           currentLanguage: submittedLanguage(s) ?? analysis.lastSelectedLanguage ?? DEFAULT_LANGUAGE,
           score: analysis.integrityScore,
           flaggedEventCount: analysis.flaggedEventCount,
+          tabSwitches: analysis.stats.tabSwitches,
+          pastes: analysis.stats.pastes,
+          snapshots: analysis.stats.snapshots,
           flags: analysis.flags.map(({ code, severity }) => ({ code, severity })),
         };
       });
@@ -214,9 +225,9 @@ export function createSessionService({ repo, clock, config }) {
         submittedAt: s.submittedAt,
         submissionReason: s.submissionReason,
         submissionTiming: s.submissionTiming,
-        question: { id: QUESTION.id, title: QUESTION.title },
+        question: { id: questionOf(s).id ?? s.questionId, title: questionOf(s).title, durationMinutes: questionOf(s).durationMinutes },
         // All of the problem's test cases (sample and hidden), for the reviewer to check the code against.
-        problemTestCases: QUESTION.testCases,
+        problemTestCases: questionOf(s).testCases,
         code: s.code,
         language: submittedLanguage(s),
         currentLanguage: submittedLanguage(s) ?? analysis.lastSelectedLanguage ?? DEFAULT_LANGUAGE,

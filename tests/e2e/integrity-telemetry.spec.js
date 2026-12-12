@@ -34,7 +34,10 @@ test('integrity scenario: 4 switches + large paste + 65 s of snapshots reach the
   await openReviewer(page);
   const row = page.getByRole('row', { name: /Integrity Ivy/ });
   await expect(row).toContainText('Submitted');
-  await row.getByRole('link', { name: 'Integrity Ivy' }).click();
+  await expect(row.getByTestId('roster-switches')).toHaveText('4');
+  await expect(row.getByTestId('roster-pastes')).toHaveText('1');
+  expect(Number(await row.getByTestId('roster-snapshots').textContent())).toBeGreaterThanOrEqual(3);
+  await row.getByRole('link', { name: 'Integrity Ivy', exact: true }).click();
   await expect(page).toHaveURL(/\/reviewer\/sessions\/[\w-]+$/);
 
   await expect(page.getByTestId('stat-tab-switches')).toContainText('4');
@@ -46,6 +49,20 @@ test('integrity scenario: 4 switches + large paste + 65 s of snapshots reach the
   const shots = page.getByTestId('gallery-item');
   expect(await shots.count()).toBeGreaterThanOrEqual(3);
   await expect(shots.first()).toContainText('Mock capture'); // no webcam in this browser
+
+  // Snapshots open full size; arrows move between them; Download is offered.
+  await shots.first().getByRole('button').click();
+  const viewer = page.getByTestId('snapshot-viewer');
+  await expect(viewer).toContainText('Snapshot 1 of');
+  await expect(page.getByTestId('viewer-download')).toHaveAttribute('download', /^snapshot-[0-9a-f]{8}-01\.jpg$/);
+  await page.keyboard.press('ArrowRight');
+  await expect(viewer).toContainText('Snapshot 2 of');
+  await page.getByTestId('viewer-close').click();
+  await expect(viewer).toBeHidden();
+  // Thumbnails in the timeline open the same viewer.
+  await page.locator('.tl-thumb-btn').first().click();
+  await expect(viewer).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('timeline')).toContainText('Left the window');
 });
 

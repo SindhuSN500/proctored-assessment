@@ -1,4 +1,4 @@
-import { EVENT_TYPES, FACE_STATUS, KNOWN_EVENT_TYPES, LIMITS, PHONE_STATUS } from '../../shared/constants.js';
+import { EVENT_TYPES, FACE_STATUS, KNOWN_EVENT_TYPES, LIMITS, PHONE_STATUS, SNAPSHOT_TRIGGERS } from '../../shared/constants.js';
 import { isSupportedLanguage } from '../../shared/languages.js';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
@@ -54,7 +54,18 @@ function sanitizeData(type, data, context) {
       if (session && context.sessionId && !context.sessionId.startsWith(session)) {
         return { error: 'snapshot belongs to another session' };
       }
-      return { data: { image, source: source === 'webcam' ? 'webcam' : 'synthetic', ...(session ? { session } : {}) } };
+      // Optional context: why it was taken, and how many faces were on camera.
+      const trigger = Object.values(SNAPSHOT_TRIGGERS).includes(data.trigger) ? data.trigger : undefined;
+      const faces = Number.isInteger(data.faces) && data.faces >= 0 && data.faces <= 20 ? data.faces : undefined;
+      return {
+        data: {
+          image,
+          source: source === 'webcam' ? 'webcam' : 'synthetic',
+          ...(session ? { session } : {}),
+          ...(trigger ? { trigger } : {}),
+          ...(faces !== undefined ? { faces } : {}),
+        },
+      };
     }
     case EVENT_TYPES.RESUMED:
       return { data: {} };

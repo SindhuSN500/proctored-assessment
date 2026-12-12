@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES } from '../../shared/constants.js';
-import { createCameraTracker } from '../../client/src/lib/cameraTracker.js';
+import { createCameraTracker, createEvidenceGate, evidenceTriggerFor } from '../../client/src/lib/cameraTracker.js';
 
 /** Drives the tracker with one detection per second, like the live loop. */
 function run(frames, { start = 1_000_000 } = {}) {
@@ -78,5 +78,32 @@ describe('camera tracker: unavailable', () => {
     tracker.update({ faces: 1 });
     expect(events).toEqual([{ type: EVENT_TYPES.FACE, ts: 5, data: { status: 'unavailable', count: 0, reason: 'no_camera' } }]);
     expect(tracker.unavailable).toBe(true);
+  });
+});
+
+describe('evidence snapshots', () => {
+  it('a second face, a phone and an empty seat each trigger one; normal states do not', () => {
+    expect(evidenceTriggerFor({ type: EVENT_TYPES.FACE, data: { status: 'multiple', count: 2 } })).toBe('multiple_faces');
+    expect(evidenceTriggerFor({ type: EVENT_TYPES.PHONE, data: { status: 'visible', score: 0.8 } })).toBe('phone_detected');
+    expect(evidenceTriggerFor({ type: EVENT_TYPES.FACE, data: { status: 'missing', count: 0 } })).toBe('face_missing');
+    expect(evidenceTriggerFor({ type: EVENT_TYPES.FACE, data: { status: 'present', count: 1 } })).toBeNull();
+    expect(evidenceTriggerFor({ type: EVENT_TYPES.PHONE, data: { status: 'gone' } })).toBeNull();
+    expect(evidenceTriggerFor({ type: EVENT_TYPES.FACE, data: { status: 'unavailable' } })).toBeNull();
+  });
+
+  it('the tracker reports two faces, which triggers evidence', () => {
+    const triggers = run([1, 1, 2, 2, 2, 2, 1, 1, 1]).events.map(evidenceTriggerFor).filter(Boolean);
+    expect(triggers).toEqual(['multiple_faces']);
+  });
+
+  it('takes at most one evidence snapshot per problem every 10 s, separately for each problem', () => {
+    let t = 0;
+    const gate = createEvidenceGate({ now: () => t, gapMs: 10_000 });
+    expect(gate('multiple_faces')).toBe(true);
+    t = 3_000;
+    expect(gate('multiple_faces')).toBe(false);
+    expect(gate('phone_detected')).toBe(true);
+    t = 10_000;
+    expect(gate('multiple_faces')).toBe(true);
   });
 });

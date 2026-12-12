@@ -42,7 +42,7 @@ export default function Onboarding() {
     <section className="card narrow">
       <h1>Technical assessment</h1>
       <p className="muted">
-        One coding question, <strong>15 minutes</strong>. The clock starts on the server when you press Start and cannot be paused.
+        One coding question with a time limit (shown when you start, usually <strong>15 minutes</strong>). The clock starts on the server when you press Start and cannot be paused.
       </p>
       <form onSubmit={onSubmit} noValidate>
         <label>

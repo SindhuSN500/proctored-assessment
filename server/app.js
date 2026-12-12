@@ -1,9 +1,11 @@
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ASSESSMENT_DURATION_MS, SUBMISSION_GRACE_MS } from '../shared/constants.js';
+import { SUBMISSION_GRACE_MS } from '../shared/constants.js';
 import { createSessionRepository } from './db/sessionRepository.js';
 import { createSessionService } from './services/sessionService.js';
+import { createQuestionRepository } from './db/questionRepository.js';
+import { createQuestionService } from './services/questionService.js';
 import { candidateRoutes } from './http/routes/candidate.js';
 import { reviewerRoutes } from './http/routes/reviewer.js';
 import { errorHandler, notFoundHandler } from './http/middleware/errors.js';
@@ -16,11 +18,14 @@ export const systemClock = { now: () => Date.now() };
  */
 export function createApp({ db, clock = systemClock, config = {}, staticDir } = {}) {
   const cfg = {
-    durationMs: config.durationMs ?? ASSESSMENT_DURATION_MS,
+    durationMs: config.durationMs, // unset: each question's own time limit
     graceMs: config.graceMs ?? SUBMISSION_GRACE_MS,
     reviewerKey: config.reviewerKey ?? 'reviewer-demo-key',
   };
-  const service = createSessionService({ repo: createSessionRepository(db), clock, config: cfg });
+  const questions = createQuestionRepository(db);
+  questions.seedIfEmpty(clock.now());
+  const service = createSessionService({ repo: createSessionRepository(db), questions, clock, config: cfg, random: config.random });
+  const questionService = createQuestionService({ questions, clock });
 
   const app = express();
   app.disable('x-powered-by');
@@ -32,7 +37,7 @@ export function createApp({ db, clock = systemClock, config = {}, staticDir } = 
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, serverNow: clock.now() }));
   app.use('/api/sessions', candidateRoutes(service));
-  app.use('/api/reviewer', reviewerRoutes(service, cfg.reviewerKey));
+  app.use('/api/reviewer', reviewerRoutes(service, questionService, cfg.reviewerKey));
   app.use('/api', notFoundHandler);
 
   // In production the built React app is served from the same origin.

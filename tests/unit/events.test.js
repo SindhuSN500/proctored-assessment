@@ -160,3 +160,18 @@ describe('integrity telemetry fixes (BUG-14, BUG-15)', () => {
     expect(r.ok).toBe(true);
   });
 });
+
+describe('evidence snapshot details', () => {
+  const snap = (data) => validateEvent({ ...base, type: EVENT_TYPES.SNAPSHOT, data: { image: tinyJpeg, source: 'webcam', ...data } });
+
+  it('keeps a known trigger and the face count', () => {
+    expect(snap({ trigger: 'multiple_faces', faces: 3 }).event.data).toMatchObject({ trigger: 'multiple_faces', faces: 3 });
+  });
+
+  it('drops an unknown trigger and an impossible face count', () => {
+    const d = snap({ trigger: 'made_up', faces: -1 }).event.data;
+    expect(d).not.toHaveProperty('trigger');
+    expect(d).not.toHaveProperty('faces');
+    expect(snap({ faces: 2.5 }).event.data).not.toHaveProperty('faces');
+  });
+});
