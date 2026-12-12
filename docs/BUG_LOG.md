@@ -1,0 +1,65 @@
+# Bug and Edge-Case Log
+
+Issues found while building and testing, with root cause and mitigation. Each one has a test guarding it now.
+
+---
+
+### BUG-01: Every telemetry batch was rejected with 409 `session_closed`
+
+- **Found by:** the first curl smoke test of the API.
+- **Symptom:** a brand-new session rejected its first `/events` call as if it were closed.
+- **Root cause:** `isOpen()` in `shared/timing.js` read `graceMs` from its first argument, but the service passed the session object, which has no `graceMs`. `expiresAt + undefined` is `NaN`, and `now <= NaN` is always `false`, so every session looked closed. JavaScript returned a wrong value instead of failing loudly.
+- **Fix:** changed the signature to `isOpen(session, nowMs, graceMs)` to match `effectiveStatus()`, so both status helpers take the grace window the same way.
+- **Guarded by:** `timing.test.js › effectiveStatus / isOpen`, `api.test.js › still accepts telemetry inside the grace window, not after`.
+- **Lesson:** pure helpers that mix "entity" fields and "config" values in one object are easy to call wrong. Config now goes in its own argument.
+
+### BUG-02: Reviewer dashboard would re-fetch in an endless loop
+
+- **Found by:** code review of the reviewer pages before the first browser run.
+- **Symptom (would-be):** the roster page sends `GET /api/reviewer/sessions` on every render, forever.
+- **Root cause:** `useReviewerKey()` returned new `save`/`clear` functions on every render. `load` was a `useCallback` that depended on `clear`, and the polling `useEffect` depended on `load`. Each response re-rendered the page, made a new `clear`, a new `load`, re-ran the effect and fetched again.
+- **Fix:** wrapped `save` and `clear` in `useCallback` with empty dependencies so their identity is stable.
+- **Guarded by:** E2E `reviewer roster polls on an interval…` counts roster requests over 3 seconds (1 observed; the page polls every 10s).
+- **Lesson:** any function returned from a custom hook that consumers might list as an effect dependency must be memoized.
+
+### BUG-03: "Retry now" left the original auto-submit promise hanging
+
+- **Found by:** writing `submitter.test.js › retryNow skips the wait and resolves the original promise`.
+- **Symptom:** after a network failure, pressing *Retry now* (or the browser firing `online`) sent the submission, but the promise returned by the first `submit()` never resolved. Code awaiting it would hang.
+- **Root cause:** the retry was scheduled as `setTimeout(() => resolve(attemptOnce()))`. `retryNow()` cancelled that timeout and started a *new* attempt, so the original `resolve` was never called.
+- **Fix:** the pending retry is stored as a `runRetry` closure that owns `resolve`. Both the timer and `retryNow()` call that same closure, so whichever happens first settles the original promise.
+- **Guarded by:** `submitter.test.js` (retry + retryNow cases), E2E `UC-04 network drop at 00:00`.
+
+### EDGE-04: Re-starting with the same email would reset the 15-minute clock
+
+- **Found by:** thinking through "refresh the page mid-test" in the test matrix.
+- **Risk:** a candidate could clear storage (or open an incognito window), start again with the same email, and get a fresh 15 minutes plus a clean telemetry record.
+- **Root cause:** `/start` created a new session unconditionally.
+- **Mitigation:** `/start` returns `409 active_session_exists` while an open session (not submitted, inside deadline + grace) exists for that email (case-insensitive). Normal refreshes resume via the stored token and `GET /api/sessions/current`, and the reviewer sees a `session_resumed` event.
+- **Guarded by:** `api.test.js › refuses a second open attempt…` and `…allows a new attempt once the previous one has closed`.
+- **Trade-off:** a candidate who loses the token mid-test must wait for the deadline or contact the reviewer. That is the safer default for an integrity tool.
+
+### EDGE-05: One tab switch could be counted twice
+
+- **Found by:** reading browser event behaviour while designing UC-02.
+- **Risk:** switching tabs fires both `visibilitychange` and `window.blur` (order varies by browser); alt-tabbing fires only `blur`. Logging each listener separately would double-count switches, and rapid switching could produce overlapping or same-millisecond pairs.
+- **Mitigation:** `createFocusTracker` is a two-state machine (focused/blurred). It emits only on a real state change, and timestamps are forced to strictly increase (`max(now, last + 1)`). The server pairs blur→focus defensively too, ignoring duplicate blurs.
+- **Guarded by:** `client-telemetry.test.js › emits strictly alternating…` (50 rapid switches on a frozen clock), E2E `UC-02 rapid switching`.
+
+### EDGE-06: Webcam permission prompt can stay pending forever
+
+- **Found by:** headless browser runs during E2E setup.
+- **Risk:** `getUserMedia()` never settles in some environments (prompt ignored, kiosk, headless). Code awaiting it would never switch to synthetic frames.
+- **Mitigation:** `openWebcam()` races the permission request against a timeout and returns `null` on denial, error or timeout. Snapshot capture runs on its own timer either way and falls back to a synthetic canvas frame.
+- **Guarded by:** all E2E runs (headless, no camera) capture synthetic snapshots.
+
+### TEST-07: A unit test asserted a flag that its own data could not trigger
+
+- **Found by:** reviewing `flags.test.js` before the first run.
+- **Root cause:** the `long_absence` case blurred at 10s and submitted at 60s (50s away), below the 60s threshold, while asserting the flag fired.
+- **Fix:** extended the session to 120s (110s away) and asserted the exact `awayMs`.
+- **Lesson:** boundary tests should assert the measured value, not just the flag, so a wrong fixture is obvious.
+
+---
+
+To check that the tests protect these fixes, two were deliberately broken during development: changing the tab-switch rule from `>` to `>=`, and making submit replay any `submissionId`. Four tests failed, then passed again once the code was restored.

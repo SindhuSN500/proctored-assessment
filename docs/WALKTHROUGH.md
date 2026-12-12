@@ -1,0 +1,44 @@
+# Walkthrough
+
+A visual guide through the candidate flow and the reviewer dashboard. Screenshots come from a real browser run (`npm run build && npm run walkthrough`).
+
+## Candidate flow
+
+### 1. Onboarding and consent (UC-01)
+The candidate gives name and email and must tick both monitoring consents. Pressing *Start* with an empty form shows inline errors and sends nothing, so no clock starts.
+
+![Onboarding validation](screenshots/01-onboarding-validation.png)
+
+### 2. Timed workspace (UC-02, UC-03, heartbeat)
+After *Start*, the server sets the deadline and returns it with its current time. The 15:00 countdown is corrected for any difference between the candidate's clock and the server's.
+
+The status bar shows what is being recorded: tab switches, pastes (length only), snapshots (a webcam frame, or a synthetic frame if no camera), and connection state. The draft autosaves locally, so a refresh restores both the code and the true remaining time.
+
+![Workspace](screenshots/02-workspace.png)
+
+### 3. Submission (UC-05)
+*Submit solution* locks the editor, flushes queued telemetry, then sends the code with a one-time `submissionId`. A double click sends one request.
+
+![Submitted](screenshots/03-submitted.png)
+
+### 4. Hard expiry with the network down (UC-04)
+At 00:00 the editor locks immediately and auto-submit starts. If the server cannot be reached, the answer is cached on the device, an alert explains what is happening, and retries back off (1s, 2s, 4s… up to 30s). Reconnecting retries at once. The 30-second server grace window means a quick reconnect is recorded as `within_grace`, not late.
+
+![Offline retry alert](screenshots/04-offline-retry-alert.png)
+
+## Reviewer dashboard
+
+### 5. Candidate roster
+At `/reviewer` (after entering the reviewer key): every attempt with its status tag (In-Progress / Submitted / Expired), integrity score, flagged-event count and flag chips. It can be filtered by status and refreshes every 10 seconds.
+
+![Roster](screenshots/05-reviewer-roster.png)
+
+### 6. Session audit (UC-06)
+`/reviewer/sessions/:id` shows the submission timing (manual/auto, on time / within grace / late), summary flags, highlighted code and a chronological integrity timeline with snapshot thumbnails. Times are shown as offsets from the start; hover for the absolute time.
+
+![Session audit](screenshots/06-session-audit.png)
+
+### 7. Corrupt telemetry does not break the page (UC-06 edge)
+Here two broken rows were written straight into the database: one with unreadable JSON, one with an unknown event type. The page still loads. Each broken row shows as a hatched "Unreadable telemetry event" with the reason, and a low-severity `corrupt_telemetry` flag tells the reviewer the record is incomplete.
+
+![Corrupt telemetry fallback](screenshots/07-corrupt-telemetry-fallback.png)
