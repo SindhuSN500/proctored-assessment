@@ -203,9 +203,9 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .reviewer-nav a { text-decoration: none; }
 a.button { display: inline-flex; align-items: center; padding: 0.5rem 0.9rem; border-radius: 6px; border: 1px solid var(--line); text-decoration: none; }
 a.button.primary { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
-.actions { display: flex; gap: 0.5rem; align-items: center; white-space: nowrap; }
-.actions button { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 0.2rem 0.55rem; cursor: pointer; }
-.actions button.danger, button.danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+.question-actions { display: flex; gap: 0.5rem; align-items: center; white-space: nowrap; }
+.question-actions button { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 0.2rem 0.55rem; cursor: pointer; }
+.question-actions button.danger, button.danger { background: #dc2626; color: #fff; border-color: #dc2626; }
 .switch { display: inline-flex; gap: 0.35rem; align-items: center; cursor: pointer; }
 .question-editor textarea, .question-editor input:not([type=checkbox]), .question-editor select { width: 100%; box-sizing: border-box; }
 .question-editor label { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.8rem; }

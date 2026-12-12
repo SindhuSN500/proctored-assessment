@@ -103,7 +103,7 @@ export default function ReviewerQuestions() {
                     </label>
                   </td>
                   <td>
-                    <div className="actions">
+                    <div className="question-actions">
                     <Link to={`/reviewer/questions/${q.id}`}>Edit</Link>
                     {q.attempts === 0 &&
                       (confirmDelete === q.id ? (

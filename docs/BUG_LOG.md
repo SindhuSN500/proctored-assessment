@@ -124,6 +124,13 @@ Issues found while building and testing, with root cause and mitigation. Each on
 - **Fix:** each request is limited to 1.5 MB as well as 50 events (always at least one event). Events sent with a submission are limited the same way, with snapshots last.
 - **Guarded by:** TC-153.
 
+### BUG-17: The Submit button became invisible
+
+- **Found by:** a manual run on a laptop: "There's no submission button."
+- **Root cause:** the question-bank update added a generic `.actions button { background: none }` style for the Edit/Delete buttons. The workspace's submit row also uses `.actions`, so the blue Submit button lost its background and showed white text on white. Browser tests still passed because a click works whatever the colours.
+- **Fix:** the Questions page uses its own `.question-actions` class.
+- **Guarded by:** the workspace browser test now checks that the Submit button has a background distinct from its text and is on screen.
+
 ---
 
 To check that the tests protect these fixes, two were deliberately broken during development: changing the tab-switch rule from `>` to `>=`, and making submit replay any `submissionId`. Four tests failed, then passed again once the code was restored. The same check was done for the multi-language change: removing `language` from the cached submission payload made the submitter test fail.

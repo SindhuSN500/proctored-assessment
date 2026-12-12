@@ -7,6 +7,15 @@ test('submit asks for confirmation; Cancel and Escape keep the candidate working
   await startAssessment(page, { name: 'Confirm Chitra', email: 'chitra@example.com' });
   await editor(page).fill('// draft');
 
+  // Regression (BUG-17): a style for another page turned the button white on white.
+  const look = await page.getByTestId('submit').evaluate((b) => {
+    const st = getComputedStyle(b);
+    return { bg: st.backgroundColor, color: st.color };
+  });
+  expect(look.bg).not.toBe('rgba(0, 0, 0, 0)');
+  expect(look.bg).not.toBe(look.color);
+  await expect(page.getByTestId('submit')).toBeInViewport();
+
   await page.getByTestId('submit').click();
   await expect(page.getByTestId('confirm-submit')).toContainText('Java');
   await page.getByTestId('confirm-cancel').click();
