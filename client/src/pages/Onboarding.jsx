@@ -2,17 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { keys, safeStorage } from '../lib/storage.js';
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-export function validateOnboarding({ name, email, webcam, screen }) {
-  const errors = {};
-  if (!name.trim()) errors.name = 'Please enter your name.';
-  if (!email.trim()) errors.email = 'Please enter your email.';
-  else if (!EMAIL.test(email.trim())) errors.email = 'That email does not look right.';
-  if (!webcam || !screen) errors.consent = 'Both consents are required to start.';
-  return errors;
-}
+import { validateOnboarding } from '../lib/validation.js';
 
 export default function Onboarding() {
   const navigate = useNavigate();

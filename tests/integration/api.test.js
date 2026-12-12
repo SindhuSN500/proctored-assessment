@@ -1,0 +1,322 @@
+import request from 'supertest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../../server/app.js';
+import { openDatabase } from '../../server/db/database.js';
+import { EVENT_TYPES } from '../../shared/constants.js';
+
+const T0 = 1_750_000_000_000;
+const MIN = 60_000;
+const KEY = 'test-reviewer-key';
+const candidate = { name: 'Ana Ruiz', email: 'Ana@Example.com', consent: { webcam: true, screen: true } };
+
+let db;
+let clock;
+let app;
+
+beforeEach(() => {
+  db = openDatabase(':memory:');
+  clock = { t: T0, now() { return this.t; }, advance(ms) { this.t += ms; } };
+  app = createApp({ db, clock, config: { reviewerKey: KEY, graceMs: 30_000 } });
+});
+
+const start = (body = candidate) => request(app).post('/api/sessions/start').send(body);
+const events = (token, list) => request(app).post('/api/sessions/events').set('Authorization', `Bearer ${token}`).send({ events: list });
+const submit = (token, body) => request(app).post('/api/sessions/submit').set('Authorization', `Bearer ${token}`).send(body);
+const reviewer = (path) => request(app).get(`/api/reviewer${path}`).set('x-reviewer-key', KEY);
+let seq = 0;
+const ev = (type, offsetMs, data) => ({ id: `evt-test-${String(++seq).padStart(4, '0')}`, type, ts: T0 + offsetMs, ...(data && { data }) });
+async function startedSession(body) {
+  const res = await start(body);
+  expect(res.status).toBe(201);
+  return res.body;
+}
+
+describe('UC-01 session initialization', () => {
+  it('starts a 15:00 session on the server clock and issues a token', async () => {
+    const res = await start();
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ status: 'in_progress', startedAt: T0, expiresAt: T0 + 15 * MIN, serverNow: T0, name: 'Ana Ruiz' });
+    expect(res.body.token).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+    expect(res.body.question.prompt).toBeTruthy();
+  });
+
+  it('stores only a hash of the token', async () => {
+    const { token } = await startedSession();
+    const row = db.prepare('SELECT token_hash FROM sessions').get();
+    expect(row.token_hash).not.toBe(token);
+    expect(row.token_hash).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it.each([
+    ['empty name', { ...candidate, name: '' }, 'name'],
+    ['whitespace name', { ...candidate, name: '   ' }, 'name'],
+    ['empty email', { ...candidate, email: '' }, 'email'],
+    ['invalid email', { ...candidate, email: 'not-an-email' }, 'email'],
+    ['missing consent', { name: 'A', email: 'a@b.co' }, 'consent'],
+    ['partial consent', { ...candidate, consent: { webcam: true, screen: false } }, 'consent'],
+    ['truthy-but-not-true consent', { ...candidate, consent: { webcam: 'yes', screen: 1 } }, 'consent'],
+  ])('rejects %s with 400 and starts no clock', async (_n, body, field) => {
+    const res = await start(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error.details).toHaveProperty(field);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n).toBe(0);
+  });
+
+  it('refuses a second open attempt for the same email (would reset the timer)', async () => {
+    await startedSession();
+    const res = await start({ ...candidate, email: 'ana@example.com' }); // case-insensitive
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('active_session_exists');
+  });
+
+  it('allows a new attempt once the previous one has closed', async () => {
+    await startedSession();
+    clock.advance(16 * MIN);
+    expect((await start()).status).toBe(201);
+  });
+
+  it('resumes the same deadline on refresh via /current', async () => {
+    const { token, expiresAt } = await startedSession();
+    clock.advance(5 * MIN);
+    const res = await request(app).get('/api/sessions/current').set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ expiresAt, serverNow: T0 + 5 * MIN, status: 'in_progress' });
+  });
+});
+
+describe('authentication', () => {
+  it.each([
+    ['no header', undefined],
+    ['wrong scheme', 'Basic abc'],
+    ['unknown token', 'Bearer ' + 'x'.repeat(43)],
+  ])('candidate endpoints reject %s', async (_n, header) => {
+    const req = request(app).post('/api/sessions/events').send({ events: [] });
+    if (header) req.set('Authorization', header);
+    expect((await req).status).toBe(401);
+  });
+
+  it('reviewer endpoints require the reviewer key', async () => {
+    expect((await request(app).get('/api/reviewer/sessions')).status).toBe(401);
+    expect((await request(app).get('/api/reviewer/sessions').set('x-reviewer-key', 'wrong')).status).toBe(401);
+    expect((await reviewer('/sessions')).status).toBe(200);
+  });
+
+  it('a candidate token cannot read reviewer data', async () => {
+    const { token } = await startedSession();
+    const res = await request(app).get('/api/reviewer/sessions').set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('UC-02 / UC-03 telemetry', () => {
+  it('stores blur/focus pairs and paste lengths', async () => {
+    const { token, sessionId } = await startedSession();
+    const res = await events(token, [
+      ev(EVENT_TYPES.BLUR, 1000, { reason: 'visibility' }),
+      ev(EVENT_TYPES.FOCUS, 4000, { reason: 'visibility' }),
+      ev(EVENT_TYPES.PASTE, 5000, { length: 42 }),
+      ev(EVENT_TYPES.PASTE, 6000, { length: 0 }), // zero-length paste is valid
+    ]);
+    expect(res.status).toBe(202);
+    expect(res.body).toEqual({ accepted: 4, duplicates: 0, rejected: [] });
+
+    const detail = (await reviewer(`/sessions/${sessionId}`)).body;
+    expect(detail.events.map((e) => e.type)).toEqual([EVENT_TYPES.BLUR, EVENT_TYPES.FOCUS, EVENT_TYPES.PASTE, EVENT_TYPES.PASTE]);
+    expect(detail.awayIntervals).toEqual([{ start: T0 + 1000, end: T0 + 4000 }]);
+    expect(detail.events[2].data).toEqual({ length: 42, readable: true });
+  });
+
+  it('de-duplicates retried batches by client event id', async () => {
+    const { token } = await startedSession();
+    const batch = [ev(EVENT_TYPES.BLUR, 1000), ev(EVENT_TYPES.FOCUS, 2000)];
+    await events(token, batch);
+    const again = await events(token, batch);
+    expect(again.body).toEqual({ accepted: 0, duplicates: 2, rejected: [] });
+  });
+
+  it('accepts valid events and reports invalid ones in the same batch (tampering)', async () => {
+    const { token, sessionId } = await startedSession();
+    const res = await events(token, [
+      ev(EVENT_TYPES.BLUR, 1000),
+      { id: 'evt-bad-type-1', type: 'admin_override', ts: T0 },
+      { ...ev(EVENT_TYPES.PASTE, 2000), data: { length: -5 } },
+      { ...ev(EVENT_TYPES.PASTE, 3000), data: { length: 7, pastedText: 'leak', isAdmin: true } },
+    ]);
+    expect(res.body.accepted).toBe(2);
+    expect(res.body.rejected.map((r) => r.index)).toEqual([1, 2]);
+    const stored = db.prepare("SELECT data FROM events WHERE session_id = ? AND type = 'clipboard_paste'").get(sessionId);
+    expect(JSON.parse(stored.data)).toEqual({ length: 7, readable: true });
+  });
+
+  it('rejects a non-array body, an oversized batch and malformed JSON', async () => {
+    const { token } = await startedSession();
+    expect((await request(app).post('/api/sessions/events').set('Authorization', `Bearer ${token}`).send({ events: 'x' })).status).toBe(400);
+    const big = Array.from({ length: 201 }, (_, i) => ev(EVENT_TYPES.BLUR, i));
+    expect((await events(token, big)).status).toBe(413);
+    const malformed = await request(app)
+      .post('/api/sessions/events')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'application/json')
+      .send('{"events": [');
+    expect(malformed.status).toBe(400);
+    expect(malformed.body.error.code).toBe('malformed_json');
+  });
+
+  it('stops accepting telemetry once the session is closed', async () => {
+    const { token } = await startedSession();
+    await submit(token, { code: 'x', submissionId: 'sub-00000001' });
+    const res = await events(token, [ev(EVENT_TYPES.BLUR, 1000)]);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('session_closed');
+  });
+
+  it('still accepts telemetry inside the grace window, not after', async () => {
+    const { token } = await startedSession();
+    clock.advance(15 * MIN + 20_000);
+    expect((await events(token, [ev(EVENT_TYPES.BLUR, 1000)])).status).toBe(202);
+    clock.advance(20_000);
+    expect((await events(token, [ev(EVENT_TYPES.FOCUS, 2000)])).status).toBe(409);
+  });
+});
+
+describe('UC-04 authoritative timing', () => {
+  it.each([
+    [14 * MIN, 'on_time', false],
+    [15 * MIN + 10_000, 'within_grace', false],
+    [16 * MIN, 'late', true],
+  ])('submission at +%ims is %s', async (elapsed, timing, late) => {
+    const { token, sessionId } = await startedSession();
+    clock.advance(elapsed);
+    const res = await submit(token, { code: 'answer', submissionId: 'sub-timing-01', reason: 'auto' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ submissionTiming: timing, late, submissionReason: 'auto' });
+    const flags = (await reviewer(`/sessions/${sessionId}`)).body.flags.map((f) => f.code);
+    expect(flags.includes('late_submission')).toBe(late);
+  });
+
+  it('ignores any client-supplied timestamps or status on submit', async () => {
+    const { token } = await startedSession();
+    clock.advance(20 * MIN);
+    const res = await submit(token, { code: 'x', submissionId: 'sub-tamper-1', submittedAt: T0, status: 'on_time', late: false });
+    expect(res.body.late).toBe(true);
+    expect(res.body.submittedAt).toBe(T0 + 20 * MIN);
+  });
+
+  it('marks unsubmitted sessions as expired after the grace window', async () => {
+    const { sessionId } = await startedSession();
+    clock.advance(15 * MIN + 30_000);
+    expect((await reviewer(`/sessions/${sessionId}`)).body.status).toBe('in_progress');
+    clock.advance(1);
+    expect((await reviewer(`/sessions/${sessionId}`)).body.status).toBe('expired');
+  });
+
+  it('validates the submission payload', async () => {
+    const { token } = await startedSession();
+    expect((await submit(token, { code: 1, submissionId: 'sub-00000001' })).status).toBe(400);
+    expect((await submit(token, { code: 'x' })).status).toBe(400);
+    expect((await submit(token, { code: 'x'.repeat(100_001), submissionId: 'sub-00000001' })).status).toBe(413);
+  });
+});
+
+describe('UC-05 double submit prevention', () => {
+  it('replays the same submissionId with 200 and rejects a different one with 409', async () => {
+    const { token } = await startedSession();
+    const first = await submit(token, { code: 'v1', submissionId: 'sub-first-01' });
+    expect(first.status).toBe(201);
+    const retry = await submit(token, { code: 'v1', submissionId: 'sub-first-01' });
+    expect(retry.status).toBe(200);
+    expect(retry.headers['idempotent-replayed']).toBe('true');
+    expect(retry.body).toEqual(first.body);
+    const other = await submit(token, { code: 'v2', submissionId: 'sub-other-02' });
+    expect(other.status).toBe(409);
+    expect(other.body.error.code).toBe('already_submitted');
+  });
+
+  it('keeps the first code when hammered concurrently', async () => {
+    const { token, sessionId } = await startedSession();
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => submit(token, { code: `attempt ${i}`, submissionId: `sub-race-${String(i).padStart(4, '0')}` })),
+    );
+    const statuses = results.map((r) => r.status).sort();
+    expect(statuses.filter((s) => s === 201)).toHaveLength(1);
+    expect(statuses.filter((s) => s === 409)).toHaveLength(7);
+    const winner = results.find((r) => r.status === 201);
+    const detail = (await reviewer(`/sessions/${sessionId}`)).body;
+    expect(detail.submittedAt).toBe(winner.body.submittedAt);
+  });
+
+  it('rejects a second submit after the deadline too', async () => {
+    const { token } = await startedSession();
+    await submit(token, { code: 'v1', submissionId: 'sub-first-01' });
+    clock.advance(30 * MIN);
+    expect((await submit(token, { code: 'v2', submissionId: 'sub-later-02' })).status).toBe(409);
+  });
+});
+
+describe('UC-06 reviewer views', () => {
+  it('lists attempts with status, score and flagged counts', async () => {
+    const a = await startedSession();
+    const b = await startedSession({ ...candidate, email: 'bo@example.com', name: 'Bo' });
+    await events(a.token, [
+      ...Array.from({ length: 4 }, (_, i) => [ev(EVENT_TYPES.BLUR, i * 2000 + 100), ev(EVENT_TYPES.FOCUS, i * 2000 + 900)]).flat(),
+      ev(EVENT_TYPES.PASTE, 9000, { length: 300 }),
+    ]);
+    await submit(a.token, { code: 'x', submissionId: 'sub-a-000001' });
+
+    const { sessions } = (await reviewer('/sessions')).body;
+    const byId = Object.fromEntries(sessions.map((s) => [s.id, s]));
+    expect(byId[a.sessionId]).toMatchObject({ status: 'submitted', flaggedEventCount: 5 });
+    expect(byId[a.sessionId].flags).toEqual(expect.arrayContaining(['excessive_tab_switches', 'large_paste']));
+    expect(byId[a.sessionId].score).toBeLessThan(100);
+    expect(byId[b.sessionId]).toMatchObject({ status: 'in_progress', flaggedEventCount: 0, score: 100 });
+    expect(sessions[0]).not.toHaveProperty('code'); // list stays light
+  });
+
+  it('returns 404 for an unknown session', async () => {
+    expect((await reviewer('/sessions/does-not-exist')).status).toBe(404);
+  });
+
+  it('renders corrupt stored telemetry as flagged items instead of failing', async () => {
+    const { token, sessionId } = await startedSession();
+    await events(token, [ev(EVENT_TYPES.BLUR, 1000)]);
+    const insert = db.prepare('INSERT INTO events (session_id, client_event_id, type, client_ts, server_ts, data) VALUES (?, ?, ?, ?, ?, ?)');
+    insert.run(sessionId, 'evt-corrupt-1', EVENT_TYPES.PASTE, T0 + 2000, T0 + 2000, '{broken json');
+    insert.run(sessionId, 'evt-corrupt-2', 'from_the_future', T0 + 3000, T0 + 3000, '{}');
+
+    const res = await reviewer(`/sessions/${sessionId}`);
+    expect(res.status).toBe(200);
+    expect(res.body.events.filter((e) => e.corrupt)).toHaveLength(2);
+    expect(res.body.flags.map((f) => f.code)).toContain('corrupt_telemetry');
+    expect((await reviewer('/sessions')).status).toBe(200);
+  });
+
+  it('unknown API routes return JSON 404', async () => {
+    const res = await request(app).get('/api/nope');
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('not_found');
+  });
+});
+
+describe('happy path: start → focus switch → paste → submit → reviewer', () => {
+  it('produces a consistent audit record', async () => {
+    const { token, sessionId, expiresAt } = await startedSession();
+    clock.advance(30_000);
+    await events(token, [ev(EVENT_TYPES.SNAPSHOT, 30_000, { image: 'data:image/jpeg;base64,AAAA', source: 'synthetic' })]);
+    clock.advance(30_000);
+    await events(token, [ev(EVENT_TYPES.BLUR, 61_000), ev(EVENT_TYPES.FOCUS, 64_000), ev(EVENT_TYPES.PASTE, 70_000, { length: 12 })]);
+    const code = 'function twoSum(nums, target) { return [0, 1]; }';
+    const sub = await submit(token, { code, submissionId: 'sub-happy-001' });
+    expect(sub.status).toBe(201);
+
+    const detail = (await reviewer(`/sessions/${sessionId}`)).body;
+    expect(detail).toMatchObject({
+      status: 'submitted',
+      code,
+      expiresAt,
+      submissionTiming: 'on_time',
+      stats: { tabSwitches: 1, pastes: 1, largePastes: 0, snapshots: 1, awayMs: 3000 },
+    });
+    expect(detail.flags).toEqual([]);
+    expect(detail.events.map((e) => e.type)).toEqual([EVENT_TYPES.SNAPSHOT, EVENT_TYPES.BLUR, EVENT_TYPES.FOCUS, EVENT_TYPES.PASTE]);
+  });
+});
