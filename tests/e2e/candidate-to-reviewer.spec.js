@@ -92,3 +92,14 @@ test('refresh mid-test keeps the server deadline and the draft', async ({ page, 
   const detail = await apiGet(request, baseURL, `/api/reviewer/sessions/${sessions.find((x) => x.email === 'rita@example.com').id}`);
   expect(detail.events.some((e) => e.type === 'session_resumed')).toBe(true);
 });
+
+test('reviewer roster polls on an interval instead of re-fetching every render (BUG-02)', async ({ page }) => {
+  let calls = 0;
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/reviewer/sessions')) calls += 1;
+  });
+  await openReviewer(page);
+  await expect(page.getByTestId('roster')).toBeVisible();
+  await page.waitForTimeout(3000);
+  expect(calls).toBeLessThanOrEqual(2); // initial load (+ at most one if the key form re-mounts)
+});
