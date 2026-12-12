@@ -149,7 +149,7 @@ export function createSessionService({ repo, clock, config }) {
           submissionTiming: s.submissionTiming,
           score: analysis.integrityScore,
           flaggedEventCount: analysis.flaggedEventCount,
-          flags: analysis.flags.map((f) => f.code),
+          flags: analysis.flags.map(({ code, severity }) => ({ code, severity })),
         };
       });
     },

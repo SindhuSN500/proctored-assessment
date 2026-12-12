@@ -266,7 +266,7 @@ describe('UC-06 reviewer views', () => {
     const { sessions } = (await reviewer('/sessions')).body;
     const byId = Object.fromEntries(sessions.map((s) => [s.id, s]));
     expect(byId[a.sessionId]).toMatchObject({ status: 'submitted', flaggedEventCount: 5 });
-    expect(byId[a.sessionId].flags).toEqual(expect.arrayContaining(['excessive_tab_switches', 'large_paste']));
+    expect(byId[a.sessionId].flags.map((f) => f.code)).toEqual(expect.arrayContaining(['excessive_tab_switches', 'large_paste']));
     expect(byId[a.sessionId].score).toBeLessThan(100);
     expect(byId[b.sessionId]).toMatchObject({ status: 'in_progress', flaggedEventCount: 0, score: 100 });
     expect(sessions[0]).not.toHaveProperty('code'); // list stays light

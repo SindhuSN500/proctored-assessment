@@ -72,7 +72,7 @@ test('UC-02: rapid switching produces clean pairs and trips the >3 flag', async 
   const switches = detail.events.filter((e) => e.type.startsWith('integrity_'));
   expect(switches.map((e) => e.type)).toEqual(Array.from({ length: 12 }, (_, i) => (i % 2 ? 'integrity_focus' : 'integrity_blur')));
   for (let i = 1; i < switches.length; i++) expect(switches[i].clientTs).toBeGreaterThan(switches[i - 1].clientTs);
-  expect(s.flags).toContain('excessive_tab_switches');
+  expect(s.flags).toContainEqual({ code: 'excessive_tab_switches', severity: 'high' });
 });
 
 test('refresh mid-test keeps the server deadline and the draft', async ({ page, request, baseURL }) => {

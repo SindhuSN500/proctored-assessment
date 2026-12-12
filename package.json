@@ -12,7 +12,8 @@
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:e2e": "playwright test",
-    "test:all": "npm test && npm run build && npm run test:e2e"
+    "test:all": "npm test && npm run build && npm run test:e2e",
+    "walkthrough": "node scripts/capture-walkthrough.mjs"
   },
   "license": "MIT",
   "dependencies": {

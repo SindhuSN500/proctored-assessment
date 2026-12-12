@@ -77,7 +77,7 @@ export default function ReviewerList() {
                 <td className="small">{new Date(s.startedAt).toLocaleString()}</td>
                 <td><span className={`score ${scoreClass(s.score)}`}>{s.score}</span></td>
                 <td className={s.flaggedEventCount ? 'strong' : 'muted'}>{s.flaggedEventCount}</td>
-                <td>{s.flags.length ? s.flags.map((f) => <FlagChip key={f} code={f} />) : <span className="muted small">none</span>}</td>
+                <td>{s.flags.length ? s.flags.map((f) => <FlagChip key={f.code} code={f.code} severity={f.severity} />) : <span className="muted small">none</span>}</td>
               </tr>
             ))}
           </tbody>

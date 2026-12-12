@@ -1,0 +1,106 @@
+// Regenerates docs/screenshots for docs/WALKTHROUGH.md.
+// Usage: npm run build && npm run walkthrough   (set PW_CHROME_PATH to use an installed Chrome)
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import { chromium } from '@playwright/test';
+import Database from 'better-sqlite3';
+
+const OUT = 'docs/screenshots';
+const KEY = 'walkthrough-key';
+fs.mkdirSync(OUT, { recursive: true });
+fs.mkdirSync('data', { recursive: true });
+
+function boot(port, db, extra = {}) {
+  for (const f of [db, `${db}-wal`, `${db}-shm`]) fs.rmSync(f, { force: true });
+  const p = spawn('node', ['server/index.js'], { env: { ...process.env, NODE_ENV: 'production', PORT: String(port), DB_FILE: db, REVIEWER_KEY: KEY, ...extra }, stdio: 'ignore' });
+  return new Promise((r) => setTimeout(() => r(p), 900));
+}
+
+const main = await boot(4300, 'data/walkthrough.db');
+const short = await boot(4301, 'data/walkthrough-short.db', { ASSESSMENT_DURATION_MS: '6000' });
+const browser = await chromium.launch(process.env.PW_CHROME_PATH ? { executablePath: process.env.PW_CHROME_PATH } : {});
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+const shot = (page, name, full = false) => page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
+
+async function candidate(page, base, name, email, act) {
+  await page.goto(base);
+  await page.fill('input[name=name]', name);
+  await page.fill('input[name=email]', email);
+  await page.check('input[name=webcam]');
+  await page.check('input[name=screen]');
+  await page.click('button:has-text("Start assessment")');
+  await page.getByTestId('timer').waitFor();
+  await act?.(page);
+}
+const blurFocus = (page) => page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+const paste = (page, n) => page.getByTestId('code-editor').evaluate((el, len) => {
+  const dt = new DataTransfer(); dt.setData('text/plain', 'x'.repeat(len));
+  el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+}, n);
+
+const page = await ctx.newPage();
+const B = 'http://localhost:4300';
+
+// 1. Onboarding validation
+await page.goto(B);
+await page.click('button:has-text("Start assessment")');
+await shot(page, '01-onboarding-validation');
+
+// 2. Workspace with live telemetry
+await candidate(page, B, 'Priya Sharma', 'priya@example.com', async (p) => {
+  await p.waitForTimeout(1800);
+  await blurFocus(p);
+  await paste(p, 240);
+  await p.getByTestId('code-editor').fill('function twoSum(nums, target) {\n  const seen = new Map();\n  for (let i = 0; i < nums.length; i++) {\n    const j = seen.get(target - nums[i]);\n    if (j !== undefined) return [j, i];\n    seen.set(nums[i], i);\n  }\n}\n');
+});
+await shot(page, '02-workspace');
+await page.getByTestId('submit').click();
+await page.getByTestId('done').waitFor();
+await shot(page, '03-submitted');
+
+// More candidates for a realistic roster
+const p2 = await ctx.newPage();
+await candidate(p2, B, 'Rapid Ravi', 'ravi@example.com', async (p) => {
+  for (let i = 0; i < 5; i++) await blurFocus(p);
+  await p.getByTestId('code-editor').fill('function twoSum(nums, target) {\n  for (let i = 0; i < nums.length; i++)\n    for (let j = i + 1; j < nums.length; j++)\n      if (nums[i] + nums[j] === target) return [i, j];\n}\n');
+  await p.getByTestId('submit').click();
+  await p.getByTestId('done').waitFor();
+});
+const p3 = await (await browser.newContext()).newPage();
+await candidate(p3, B, 'Still Working Sam', 'sam@example.com');
+
+// 4. Offline at 00:00 (short server)
+const p4 = await (await browser.newContext({ viewport: { width: 1280, height: 820 } })).newPage();
+await candidate(p4, 'http://localhost:4301', 'Offline Omar', 'omar@example.com', async (p) => {
+  await p.getByTestId('code-editor').fill('function twoSum() { /* almost done */ }');
+  await p.context().setOffline(true);
+  await p.getByTestId('retry-alert').waitFor({ timeout: 15000 });
+});
+await shot(p4, '04-offline-retry-alert');
+
+// 5. Reviewer roster + audit
+await page.goto(`${B}/reviewer`);
+await page.fill('input[name=reviewerKey]', KEY);
+await page.click('button:has-text("Continue")');
+await page.getByTestId('roster').waitFor();
+await shot(page, '05-reviewer-roster');
+await page.getByRole('link', { name: 'Priya Sharma' }).click();
+await page.getByTestId('session-audit').waitFor();
+await shot(page, '06-session-audit', true);
+
+// 6. Corrupt telemetry fallback (UC-06): inject bad rows directly
+const db = new Database('data/walkthrough.db');
+const id = db.prepare("SELECT id FROM sessions WHERE candidate_email = 'ravi@example.com'").get().id;
+const ins = db.prepare('INSERT INTO events (session_id, client_event_id, type, client_ts, server_ts, data) VALUES (?, ?, ?, ?, ?, ?)');
+const t = Date.now();
+ins.run(id, 'evt-corrupt-demo-1', 'clipboard_paste', t, t, '{truncated');
+ins.run(id, 'evt-corrupt-demo-2', 'mystery_event', t + 1, t + 1, '{}');
+db.close();
+await page.goto(`${B}/reviewer/sessions/${id}`);
+await page.getByTestId('session-audit').waitFor();
+await shot(page, '07-corrupt-telemetry-fallback', true);
+
+await browser.close();
+main.kill();
+short.kill();
+console.log(`Screenshots written to ${OUT}/`);
